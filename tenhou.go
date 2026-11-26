@@ -358,16 +358,18 @@ func mjaiToTenhou(raw []byte) ([]byte, error) {
 	if !ended {
 		return nil, fmt.Errorf("missing end_game")
 	}
-	kind := "四麻東風"
+	players := "四"
 	if len(doc.Names) == 3 {
-		kind = "三麻東風"
+		players = "三"
 		doc.Names = append(doc.Names, "")
 	}
+	length := "東"
 	if south {
-		kind = strings.ReplaceAll(kind, "東風", "東南")
+		// Some Tenhou JSON readers treat any occurrence of 東 as an east-only game.
+		length = "南"
 	}
 	// Visible red tiles establish at least these counts. An unseen red tile cannot be inferred.
-	doc.Rule = tenhouRule{Display: kind, Aka: max(red[0], red[1], red[2]), Aka51: red[0], Aka52: red[1], Aka53: red[2]}
+	doc.Rule = tenhouRule{Display: players + length, Aka: max(red[0], red[1], red[2]), Aka51: red[0], Aka52: red[1], Aka53: red[2]}
 	encoded, err := json.Marshal(doc)
 	return append(encoded, '\n'), err
 }

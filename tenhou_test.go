@@ -36,6 +36,10 @@ func TestEditorRoundTripSanma(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var header tenhouRecord
+	if err := json.Unmarshal(editor, &header); err != nil || header.Rule.Display != "三南" {
+		t.Fatalf("unexpected hanchan label %q: %v", header.Rule.Display, err)
+	}
 	var doc editorInput
 	if err := json.Unmarshal(editor, &doc); err != nil {
 		t.Fatal(err)
