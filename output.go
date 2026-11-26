@@ -57,23 +57,6 @@ func recordArgs(args []string, convert bool) (outputOptions, error) {
 	return opts, nil
 }
 
-// Resolve writable paths within the workspace before making a network request.
-func recordOutput(path string) (workspace, relative string, err error) {
-	workspace, err = workspacePath()
-	if err != nil {
-		return "", "", fail(9, "Could not locate the work directory.")
-	}
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return "", "", fail(9, "Could not resolve the output path.")
-	}
-	relative, err = filepath.Rel(workspace, absolute)
-	if err != nil || !filepath.IsLocal(relative) {
-		return "", "", fail(9, "Output must be inside the work directory.")
-	}
-	return workspace, relative, nil
-}
-
 func emitRecords(opts outputOptions, stem string, mjai []byte) error {
 	var tenhou []byte
 	if opts.format != "mjai" {
@@ -93,23 +76,27 @@ func emitRecords(opts outputOptions, stem string, mjai []byte) error {
 		}
 		return nil
 	}
-	workspace, path, err := recordOutput(opts.path)
+	path, err := filepath.Abs(opts.path)
 	if err != nil {
-		return err
+		return fail(9, "Could not resolve the output path.")
 	}
-	root, err := os.OpenRoot(workspace)
-	if err != nil {
-		return fail(9, "Could not open the work directory.")
-	}
-	defer root.Close()
 	write := func(name string, data []byte) error {
-		if err := saveOutput(root, name, func(out io.Writer) error {
+		dir := filepath.Dir(name)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return fail(9, "Could not create the output directory.")
+		}
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return fail(9, "Could not open the output directory.")
+		}
+		defer root.Close()
+		if err := saveOutput(root, filepath.Base(name), func(out io.Writer) error {
 			_, err := out.Write(data)
 			return err
 		}); err != nil {
 			return err
 		}
-		fmt.Fprintln(os.Stderr, filepath.Join(workspace, name))
+		fmt.Fprintln(os.Stderr, name)
 		return nil
 	}
 	if stem == "" {

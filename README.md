@@ -71,7 +71,7 @@ paifu [--site SITE] [--config FILE] fetch [--format FORMAT] [--output DIR|-] [RE
 | `REPLAY` | Mahjong Soul JP share URL or replay UUID, or a Riichi City 20-character record ID with an optional `@0` through `@3` suffix. The input determines the site unless `--site` is specified. |
 | `-` or omitted `REPLAY` | Reads one line from stdin. At an interactive terminal, specify `-` to read from stdin. |
 | `--format mjai\|tenhou\|both` | Writes `.mjai` (default), `.tenhou.json`, or both files from one download. |
-| `--output DIR` | Saves files in the specified directory. Defaults to the current directory. |
+| `--output DIR` | Saves files in the specified directory. Accepts absolute paths and paths relative to the current directory, which is the default. |
 | `--output -` | Writes to stdout. Available with a single format. |
 
 ```sh
@@ -89,7 +89,7 @@ paifu convert [--format FORMAT] [--output FILE|-] [FILE|-]
 | --- | --- |
 | `FILE` | Reads a local replay file. Use `-` or omit the argument to read from stdin. |
 | `--format mjai\|tenhou` | Writes MJAI JSON Lines (default) or Tenhou /6 editor JSON. |
-| `--output FILE` | Writes to the specified file. Use `-` or omit the option to write to stdout. |
+| `--output FILE` | Writes to the specified file using an absolute or relative path. Use `-` or omit the option to write to stdout. |
 
 ```sh
 paifu convert game.mjai --format tenhou --output game.tenhou.json

@@ -63,23 +63,6 @@ func randomUUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", bytes[:4], bytes[4:6], bytes[6:8], bytes[8:10], bytes[10:])
 }
 
-func workspacePath() (string, error) {
-	executable, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	executable, err = filepath.EvalSymlinks(executable)
-	if err != nil {
-		return "", err
-	}
-	bin := filepath.Dir(executable)
-	local := filepath.Dir(bin)
-	if filepath.Base(bin) == "bin" && filepath.Base(local) == ".local" {
-		return filepath.Dir(local), nil
-	}
-	return os.Getwd()
-}
-
 func saveJSON(root *os.Root, name string, value any) error {
 	return saveOutput(root, name, func(out io.Writer) error { return writeJSON(out, value) })
 }
@@ -310,11 +293,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		if output.path != "-" {
-			if _, _, err := recordOutput(output.path); err != nil {
-				return err
-			}
-		}
+
 		*site, identifier, err = selectReplay(*site, output.input)
 		if err != nil {
 			return err
