@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -146,9 +147,72 @@ func registerCredentials(fromStdin bool) (credentials, error) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Config: paifu [--config FILE] {init|migrate}")
-	fmt.Fprintln(os.Stderr, "Riichi City: paifu --site riichi-city [--config FILE] {init|auth|fetch [--output DIR|-] ID|convert < raw.json}")
-	fmt.Fprintln(os.Stderr, "Usage: paifu [--config FILE] [--timeout SECONDS] [--product-version VERSION] [--resource-version VERSION] {init|doctor|auth [check|--stdin]|fetch [--output DIR|-] URL_OR_UUID}")
+	fmt.Fprint(os.Stdout, `Usage: paifu [GLOBAL OPTIONS] COMMAND [ARGS]
+
+Commands:
+  init       Create a shared credential template
+  migrate    Merge legacy credential files
+  doctor     Check the Mahjong Soul JP route and versions
+  auth       Authenticate with the selected site
+  fetch      Download a replay
+  convert    Convert Riichi City JSON from stdin to MJAI
+
+Global options (before COMMAND):
+  --site SITE                 mahjong-soul (default) or riichi-city
+  --config FILE               Select a credential JSON file
+  --timeout SECONDS           Request timeout (default: 20)
+  --product-version VERSION   Override the Mahjong Soul product version
+  --resource-version VERSION  Override the Mahjong Soul resource version
+  -h, --help                  Show this help
+
+Use paifu [--site SITE] COMMAND --help for command-specific help.
+`)
+}
+
+func commandHelp(site, command string) error {
+	var usage, description string
+	switch command {
+	case "init":
+		usage = "paifu [--config FILE] init"
+		description = "Create a private credential template for both sites. An existing file is preserved."
+	case "migrate":
+		usage = "paifu [--config FILE] migrate"
+		description = "Migrate flat credentials to the shared layout. With the default config, also import the old riichi-city.json."
+	case "doctor":
+		if site == "mahjong-soul" {
+			usage = "paifu [--timeout SECONDS] [--product-version VERSION] [--resource-version VERSION] doctor"
+			description = "Check the Mahjong Soul JP route and client versions."
+		}
+	case "auth":
+		if site == "riichi-city" {
+			usage = "paifu --site riichi-city [--config FILE] auth [check]"
+			description = "Sign in using the email, password and version under sites.riichi-city."
+		} else {
+			usage = "paifu [--config FILE] auth [check | register [--stdin] | --stdin]"
+			description = "Enter a Yostar UID and token interactively, or use --stdin to read a JSON object with uid and token. Use check to authenticate with saved credentials."
+		}
+	case "fetch":
+		if site == "riichi-city" {
+			usage = "paifu --site riichi-city [--config FILE] fetch [--output DIR|-] ID"
+			description = "Download a Riichi City replay as MJAI JSON Lines. ID is the 20-character replay ID, optionally followed by @0 through @3."
+		} else {
+			usage = "paifu [--config FILE] fetch [--output DIR|-] URL_OR_UUID"
+			description = "Download a replay from a Mahjong Soul JP share URL or replay UUID."
+		}
+		description += "\n--output DIR saves to that directory (default: current directory). --output - writes to stdout."
+	case "convert":
+		if site == "riichi-city" {
+			usage = "paifu --site riichi-city convert < raw.json > replay.mjai"
+			description = "Read a saved Riichi City replay from stdin and write MJAI JSON Lines to stdout."
+		}
+	default:
+		return fail(2, "Unknown command. See paifu --help.")
+	}
+	if usage == "" {
+		return fail(2, "%s is unavailable for %s. See paifu --help.", command, site)
+	}
+	fmt.Fprintf(os.Stdout, "Usage: %s\n\n%s\n", usage, description)
+	return nil
 }
 
 func fetchArgs(args []string) (input, output string, err error) {
@@ -190,6 +254,12 @@ func run(args []string) error {
 		return fail(2, "Expected a command and a positive timeout of at most 86400 seconds.")
 	}
 	command, args := args[0], args[1:]
+	if *site != "mahjong-soul" && *site != "riichi-city" {
+		return fail(2, "Unknown site. Expected mahjong-soul or riichi-city.")
+	}
+	if slices.Contains(args, "-h") || slices.Contains(args, "--help") {
+		return commandHelp(*site, command)
+	}
 	if command == "init" || command == "migrate" {
 		if len(args) != 0 {
 			return fail(2, "%s takes no arguments.", command)
@@ -207,12 +277,8 @@ func run(args []string) error {
 		fmt.Fprintln(os.Stderr, auth.config)
 		return nil
 	}
-	switch *site {
-	case "riichi-city":
+	if *site == "riichi-city" {
 		return runCity(command, args, *config, time.Duration(*timeout*float64(time.Second)))
-	case "mahjong-soul":
-	default:
-		return fail(2, "Unknown site. Expected mahjong-soul or riichi-city.")
 	}
 	var register, fromStdin bool
 	var identifier, output string
