@@ -2,8 +2,11 @@
 
 Standalone Mahjong Soul JP replay downloader. The default credential file is
 $XDG_CONFIG_HOME/paifu/auth.json (~/.config/paifu/auth.json when unset).
-The cached lobby token is stored separately in $XDG_STATE_HOME/paifu/session.json
-(~/.local/state/paifu/session.json when unset). Both files use mode 0600.
+Each config file has its own cached lobby token in
+$XDG_STATE_HOME/paifu/sessions/<config-path-hash>/session.json
+(under ~/.local/state/paifu when unset). Both files use mode 0600.
+The key is based on the resolved absolute config path. Symlinks to the same
+file share a session. Editing the UID or token invalidates the cached token.
 
 Run init to create a template, fill in uid and token, and run auth check.
 Init preserves an existing file. Auth also accepts interactive registration.
@@ -17,6 +20,7 @@ Pass --config before the command to select any credential JSON file. Set
 PAIFU_CONFIG_DIR and PAIFU_STATE_DIR to override the default directories.
 Epsilon Reviewer points these at .local/paifu and .local/paifu/state under its
 workspace. Existing combined credential files are split after a successful login.
+A matching cache from the old shared session.json can be reused and migrated.
 A discarded session is regenerated using the configured credentials.
 
 Run from the Epsilon workspace:

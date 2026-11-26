@@ -11,8 +11,21 @@ import (
 )
 
 type authStorage struct {
-	config string
-	state  string
+	config      string
+	state       string
+	legacyState string
+}
+
+func canonicalPath(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil || !errors.Is(err, os.ErrNotExist) {
+		return resolved, err
+	}
+	parent, err := canonicalPath(filepath.Dir(path))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, filepath.Base(path)), nil
 }
 
 func storage(configOverride string) (authStorage, error) {
@@ -40,16 +53,30 @@ func storage(configOverride string) (authStorage, error) {
 	if err != nil {
 		return authStorage{}, fail(9, "Could not resolve the credential file path.")
 	}
+	config, err = canonicalPath(config)
+	if err != nil {
+		return authStorage{}, fail(9, "Could not resolve the credential file path.")
+	}
 	state, err := dir("PAIFU_STATE_DIR", "XDG_STATE_HOME", ".local/state")
 	if err != nil {
 		return authStorage{}, fail(9, "Could not resolve the session directory.")
 	}
-	state = filepath.Join(state, "session.json")
-	if config == state {
+	legacy := filepath.Join(state, "session.json")
+	key := fmt.Sprintf("%x", sha256.Sum256([]byte(config)))
+	state = filepath.Join(state, "sessions", key, "session.json")
+	if config == state || config == legacy {
 		return authStorage{}, fail(9, "Credential and session files must have separate paths.")
 	}
-	return authStorage{config, state}, nil
+	return authStorage{config, state, legacy}, nil
 }
+
+type migration int
+
+const (
+	noMigration migration = iota
+	sharedSession
+	combinedConfig
+)
 
 type session struct {
 	CredentialID string `json:"credential_id"`
@@ -76,25 +103,37 @@ func readPrivateJSON(path string, target any) error {
 	return json.NewDecoder(io.LimitReader(in, 65536)).Decode(target)
 }
 
-func (s authStorage) load() (credentials, bool, error) {
+func (s authStorage) load() (credentials, migration, error) {
 	var old struct {
 		credentials
 		Access string `json:"access_token"`
 	}
 	if err := readPrivateJSON(s.config, &old); err != nil {
-		return credentials{}, false, fail(3, "Could not read credentials at %s. Use init or auth and check file permissions.", s.config)
+		return credentials{}, noMigration, fail(3, "Could not read credentials at %s. Use init or auth and check file permissions.", s.config)
 	}
 	creds, err := validateCredentials(old.credentials)
 	if err != nil {
-		return credentials{}, false, err
+		return credentials{}, noMigration, err
 	}
+	migrate := noMigration
+	if old.Access != "" {
+		migrate = combinedConfig
+	}
+	id := credentialID(creds)
 	var cached session
-	if readPrivateJSON(s.state, &cached) == nil && cached.CredentialID == credentialID(creds) {
+	err = readPrivateJSON(s.state, &cached)
+	if err == nil && cached.CredentialID == id {
 		creds.Access = cached.Access
-	} else {
+	} else if errors.Is(err, os.ErrNotExist) {
 		creds.Access = old.Access
+		if readPrivateJSON(s.legacyState, &cached) == nil && cached.CredentialID == id && cached.Access != "" {
+			creds.Access = cached.Access
+			if migrate == noMigration {
+				migrate = sharedSession
+			}
+		}
 	}
-	return creds, old.Access != "", nil
+	return creds, migrate, nil
 }
 
 func savePrivateJSON(path string, value any) error {

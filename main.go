@@ -260,7 +260,7 @@ func run(args []string) error {
 		output = filepath.Join(relative, "mahjongsoul_paifu_"+identifier+".json")
 	}
 	var creds credentials
-	var migrate bool
+	var migrate migration
 	if register {
 		creds, err = registerCredentials(fromStdin)
 	} else {
@@ -287,12 +287,12 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	if refreshed || migrate {
+	if refreshed || migrate != noMigration {
 		if err := savePrivateJSON(auth.state, session{credentialID(creds), creds.Access}); err != nil {
 			return err
 		}
 	}
-	if register || migrate {
+	if register || migrate == combinedConfig {
 		if err := savePrivateJSON(auth.config, creds); err != nil {
 			return err
 		}
