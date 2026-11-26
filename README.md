@@ -80,6 +80,14 @@ Tile codes were cross-checked with [Akagi's Riichi City mapping](https://github.
 
 ## Output formats and offline conversion
 
+With `fetch`, the provider is detected from the input by default. Supported
+inputs are a Mahjong Soul JP share URL or replay UUID, and a Riichi City
+20-character record ID with an optional seat suffix. Pass the input as an
+argument or pipe it to stdin. Use `fetch -` to read explicitly from stdin.
+Specify `--site SITE` before `fetch` to restrict it to that provider.
+
+    printf '%s\n' "$REPLAY" | ./paifu fetch --output ./records
+
 Use `./paifu -h`, `./paifu fetch -h`, `./paifu --site riichi-city fetch -h`,
 or `./paifu convert -h` for usage. `--help` works in the same positions.
 

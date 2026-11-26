@@ -159,6 +159,7 @@ Commands:
 
 Global options (before COMMAND):
   --site SITE                 mahjong-soul or riichi-city
+                              fetch auto-detects the site by default
                               auth check defaults to all configured sites
   --config FILE               Select a credential JSON file
   --timeout SECONDS           Request timeout (default: 20)
@@ -193,18 +194,22 @@ func commandHelp(site, command string) error {
 			description = "Enter a Yostar UID and token interactively, or use --stdin to read a JSON object with uid and token. Use auth check to check all configured sites, or pass --site before auth to check only that site."
 		}
 	case "fetch":
-		example := "paifu fetch --format both --output ./records URL_OR_UUID"
+		example := "paifu fetch --format both --output ./records REPLAY"
 		if site == "riichi-city" {
-			usage = "paifu --site riichi-city [--config FILE] fetch [--format mjai|tenhou|both] [--output DIR|-] ID"
+			usage = "paifu --site riichi-city [--config FILE] fetch [--format mjai|tenhou|both] [--output DIR|-] [ID|-]"
 			description = "Download a Riichi City replay. ID is the 20-character replay ID, optionally followed by @0 through @3."
 			example = "paifu --site riichi-city fetch --format both --output ./records ID"
 		} else {
-			usage = "paifu [--config FILE] fetch [--format mjai|tenhou|both] [--output DIR|-] URL_OR_UUID"
+			usage = "paifu [--config FILE] fetch [--format mjai|tenhou|both] [--output DIR|-] [REPLAY|-]"
 			description = "Download a replay from a Mahjong Soul JP share URL or replay UUID."
+			if site == "" {
+				description = "Auto-detect Mahjong Soul JP share URLs or replay UUIDs, and Riichi City 20-character replay IDs (with optional @0 through @3)."
+			}
 		}
 		description += `
 
 Options:
+  REPLAY or -       Read a URL or ID from stdin when omitted or set to -
   --format mjai     MJAI JSON Lines (.mjai, default)
   --format tenhou   Tenhou /6 editor JSON (.tenhou.json)
   --format both     Save both files from one download
@@ -260,6 +265,15 @@ func run(args []string) error {
 	if *site != "mahjong-soul" && *site != "riichi-city" {
 		return fail(2, "Unknown site. Expected mahjong-soul or riichi-city.")
 	}
+	explicitSite := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "site" {
+			explicitSite = true
+		}
+	})
+	if command == "fetch" && !explicitSite {
+		*site = ""
+	}
 	if slices.Contains(args, "-h") || slices.Contains(args, "--help") {
 		return commandHelp(*site, command)
 	}
@@ -280,28 +294,36 @@ func run(args []string) error {
 		fmt.Fprintln(os.Stderr, auth.config)
 		return nil
 	}
-	if command == "auth" && slices.Equal(args, []string{"check"}) {
-		explicitSite := false
-		flags.Visit(func(f *flag.Flag) {
-			if f.Name == "site" {
-				explicitSite = true
-			}
+	if command == "auth" && slices.Equal(args, []string{"check"}) && !explicitSite {
+		return checkConfiguredSites(*config, func(provider string) error {
+			return run(append([]string{"--site", provider}, flagsArgs...))
 		})
-		if !explicitSite {
-			return checkConfiguredSites(*config, func(provider string) error {
-				return run(append([]string{"--site", provider}, flagsArgs...))
-			})
-		}
 	}
 	if command == "convert" {
 		return runConvert(args)
 	}
+	var output outputOptions
+	var identifier string
+	if command == "fetch" {
+		var err error
+		output, err = recordArgs(args, false)
+		if err != nil {
+			return err
+		}
+		if output.path != "-" {
+			if _, _, err := recordOutput(output.path); err != nil {
+				return err
+			}
+		}
+		*site, identifier, err = selectReplay(*site, output.input)
+		if err != nil {
+			return err
+		}
+	}
 	if *site == "riichi-city" {
-		return runCity(command, args, *config, time.Duration(*timeout*float64(time.Second)))
+		return runCity(command, args, *config, time.Duration(*timeout*float64(time.Second)), identifier, output)
 	}
 	var register, fromStdin bool
-	var identifier string
-	var output outputOptions
 	switch command {
 	case "doctor":
 		if len(args) != 0 {
@@ -325,15 +347,6 @@ func run(args []string) error {
 			return fail(2, "Expected auth, auth --stdin, or auth check.")
 		}
 	case "fetch":
-		var err error
-		output, err = recordArgs(args, false)
-		if err != nil {
-			return err
-		}
-		identifier, err = replayID(output.input)
-		if err != nil {
-			return err
-		}
 	default:
 		return fail(2, "Unknown command. See paifu --help.")
 	}
@@ -351,11 +364,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	if command == "fetch" && output.path != "-" {
-		if _, _, err := recordOutput(output.path); err != nil {
-			return err
-		}
-	}
+
 	var creds credentials
 	var migrate migration
 	if register {

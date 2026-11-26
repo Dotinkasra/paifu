@@ -131,29 +131,13 @@ func (c cityClient) login(creds cityCredentials, identity string) (citySession, 
 	return session, nil
 }
 
-func runCity(command string, args []string, config string, timeout time.Duration) error {
-	var id string
-	var output outputOptions
+func runCity(command string, args []string, config string, timeout time.Duration, id string, output outputOptions) error {
 	switch command {
 	case "auth":
 		if len(args) != 0 && (len(args) != 1 || args[0] != "check") {
 			return fail(2, "Use auth or auth check with the Riichi City config file.")
 		}
 	case "fetch":
-		var err error
-		output, err = recordArgs(args, false)
-		if err != nil {
-			return err
-		}
-		if !cityID.MatchString(output.input) {
-			return fail(2, "Expected a Riichi City record ID, optionally followed by @0 through @3.")
-		}
-		if output.path != "-" {
-			if _, _, err := recordOutput(output.path); err != nil {
-				return err
-			}
-		}
-		id, _, _ = strings.Cut(output.input, "@")
 	default:
 		return fail(2, "Expected init, auth, fetch, or convert for Riichi City.")
 	}

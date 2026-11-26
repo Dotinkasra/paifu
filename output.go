@@ -39,7 +39,7 @@ func recordArgs(args []string, convert bool) (outputOptions, error) {
 				opts.format = value
 			}
 		default:
-			if opts.input != "" || (strings.HasPrefix(arg, "-") && !(convert && arg == "-")) {
+			if opts.input != "" || (strings.HasPrefix(arg, "-") && arg != "-") {
 				return opts, fail(2, "Expected one record input. See command --help.")
 			}
 			opts.input = arg
@@ -53,9 +53,6 @@ func recordArgs(args []string, convert bool) (outputOptions, error) {
 		}
 	default:
 		return opts, fail(2, "Unknown format %q. Expected mjai, tenhou or both.", opts.format)
-	}
-	if !convert && opts.input == "" {
-		return opts, fail(2, "A replay URL or ID is required.")
 	}
 	return opts, nil
 }
