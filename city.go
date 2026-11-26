@@ -174,7 +174,7 @@ func runCity(command string, args []string, config string, timeout time.Duration
 	}
 	var creds cityCredentials
 	unified, err := readSite(storage.config, "riichi-city", &creds)
-	if !unified && storage.legacyCity != "" && creds.Email == "" && (err == nil || errors.Is(err, os.ErrNotExist)) {
+	if !unified && storage.legacyCity != "" && creds.Email == "" && creds.Password == "" && (err == nil || errors.Is(err, os.ErrNotExist)) {
 		err = readPrivateJSON(storage.legacyCity, &creds)
 	}
 	if err != nil || strings.TrimSpace(creds.Email) == "" || creds.Password == "" || strings.TrimSpace(creds.Version) == "" {

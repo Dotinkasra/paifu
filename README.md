@@ -26,6 +26,10 @@ Run from the Epsilon workspace:
     ./paifu fetch 'https://game.mahjongsoul.com/?paipu=…' --output ./records
     ./paifu fetch --output - 'https://game.mahjongsoul.com/?paipu=…'
 
+`./paifu auth check` checks all configured sites. Pass `--site SITE` before
+`auth check` to check only that site. Empty entries are skipped in an all-site
+check. A failed check is reported without stopping the other checks.
+
 The last command writes only the Reviewer-compatible JSON to stdout. Diagnostics
 use stderr. Use auth to update the selected credential file.
 The global --timeout flag takes seconds and precedes the subcommand.

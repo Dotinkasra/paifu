@@ -158,7 +158,8 @@ Commands:
   convert    Convert Riichi City JSON from stdin to MJAI
 
 Global options (before COMMAND):
-  --site SITE                 mahjong-soul (default) or riichi-city
+  --site SITE                 mahjong-soul or riichi-city
+                              auth check defaults to all configured sites
   --config FILE               Select a credential JSON file
   --timeout SECONDS           Request timeout (default: 20)
   --product-version VERSION   Override the Mahjong Soul product version
@@ -189,7 +190,7 @@ func commandHelp(site, command string) error {
 			description = "Sign in using the email, password and version under sites.riichi-city."
 		} else {
 			usage = "paifu [--config FILE] auth [check | register [--stdin] | --stdin]"
-			description = "Enter a Yostar UID and token interactively, or use --stdin to read a JSON object with uid and token. Use check to authenticate with saved credentials."
+			description = "Enter a Yostar UID and token interactively, or use --stdin to read a JSON object with uid and token. Use auth check to check all configured sites, or pass --site before auth to check only that site."
 		}
 	case "fetch":
 		if site == "riichi-city" {
@@ -236,6 +237,7 @@ func fetchArgs(args []string) (input, output string, err error) {
 }
 
 func run(args []string) error {
+	flagsArgs := args
 	flags := flag.NewFlagSet("paifu", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	site := flags.String("site", "mahjong-soul", "record provider")
@@ -276,6 +278,19 @@ func run(args []string) error {
 		}
 		fmt.Fprintln(os.Stderr, auth.config)
 		return nil
+	}
+	if command == "auth" && slices.Equal(args, []string{"check"}) {
+		explicitSite := false
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name == "site" {
+				explicitSite = true
+			}
+		})
+		if !explicitSite {
+			return checkConfiguredSites(*config, func(provider string) error {
+				return run(append([]string{"--site", provider}, flagsArgs...))
+			})
+		}
 	}
 	if *site == "riichi-city" {
 		return runCity(command, args, *config, time.Duration(*timeout*float64(time.Second)))
