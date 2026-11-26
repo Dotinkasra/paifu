@@ -11,9 +11,11 @@ import (
 )
 
 type authStorage struct {
-	config      string
-	state       string
-	legacyState string
+	config          string
+	state           string
+	legacyState     string
+	legacyCity      string
+	legacyCityState string
 }
 
 func canonicalPath(path string) (string, error) {
@@ -52,11 +54,7 @@ func storageForSite(configOverride, site string) (authStorage, error) {
 		config, err = filepath.Abs(configOverride)
 	} else {
 		config, err = dir("PAIFU_CONFIG_DIR", "XDG_CONFIG_HOME", ".config")
-		filename := "auth.json"
-		if site == "riichi-city" {
-			filename = "riichi-city.json"
-		}
-		config = filepath.Join(config, filename)
+		config = filepath.Join(config, "auth.json")
 	}
 	if err != nil {
 		return authStorage{}, fail(9, "Could not resolve the credential file path.")
@@ -70,6 +68,15 @@ func storageForSite(configOverride, site string) (authStorage, error) {
 		return authStorage{}, fail(9, "Could not resolve the session directory.")
 	}
 	legacy := filepath.Join(state, "session.json")
+	var legacyCity, legacyCityState string
+	if configOverride == "" {
+		legacyCity, err = canonicalPath(filepath.Join(filepath.Dir(config), "riichi-city.json"))
+		if err != nil {
+			return authStorage{}, fail(9, "Could not resolve the legacy Riichi City config path.")
+		}
+		legacyKey := fmt.Sprintf("%x", sha256.Sum256([]byte(legacyCity)))
+		legacyCityState = filepath.Join(state, "riichi-city", "sessions", legacyKey, "session.json")
+	}
 	key := fmt.Sprintf("%x", sha256.Sum256([]byte(config)))
 	if site == "riichi-city" {
 		state = filepath.Join(state, site)
@@ -78,7 +85,7 @@ func storageForSite(configOverride, site string) (authStorage, error) {
 	if config == state || config == legacy {
 		return authStorage{}, fail(9, "Credential and session files must have separate paths.")
 	}
-	return authStorage{config, state, legacy}, nil
+	return authStorage{config, state, legacy, legacyCity, legacyCityState}, nil
 }
 
 type migration int
@@ -115,11 +122,9 @@ func readPrivateJSON(path string, target any) error {
 }
 
 func (s authStorage) load() (credentials, migration, error) {
-	var old struct {
-		credentials
-		Access string `json:"access_token"`
-	}
-	if err := readPrivateJSON(s.config, &old); err != nil {
+	var old legacySoulConfig
+	unified, err := readSite(s.config, "mahjong-soul", &old)
+	if err != nil {
 		return credentials{}, noMigration, fail(3, "Could not read credentials at %s. Use init or auth and check file permissions.", s.config)
 	}
 	creds, err := validateCredentials(old.credentials)
@@ -127,7 +132,7 @@ func (s authStorage) load() (credentials, migration, error) {
 		return credentials{}, noMigration, err
 	}
 	migrate := noMigration
-	if old.Access != "" {
+	if !unified && old.Access != "" {
 		migrate = combinedConfig
 	}
 	id := credentialID(creds)
@@ -136,7 +141,9 @@ func (s authStorage) load() (credentials, migration, error) {
 	if err == nil && cached.CredentialID == id {
 		creds.Access = cached.Access
 	} else if errors.Is(err, os.ErrNotExist) {
-		creds.Access = old.Access
+		if !unified {
+			creds.Access = old.Access
+		}
 		if readPrivateJSON(s.legacyState, &cached) == nil && cached.CredentialID == id && cached.Access != "" {
 			creds.Access = cached.Access
 			if migrate == noMigration {
@@ -161,13 +168,15 @@ func savePrivateJSON(path string, value any) error {
 }
 
 func (s authStorage) init() error {
-	return s.initTemplate(credentials{})
+	return s.initTemplate(authTemplate())
 }
 
 func (s authStorage) initTemplate(template any) error {
-	if err := os.MkdirAll(filepath.Dir(s.config), 0700); err != nil {
-		return fail(9, "Could not create the config directory.")
+	lock, err := s.lockConfig()
+	if err != nil {
+		return err
 	}
+	defer lock.Close()
 	out, err := os.OpenFile(s.config, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
 		return fail(9, "Credential file already exists at %s.", s.config)

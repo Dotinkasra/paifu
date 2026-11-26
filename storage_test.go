@@ -29,8 +29,8 @@ func TestCredentialTemplateAndSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var template map[string]string
-	if json.Unmarshal(body, &template) != nil || len(template) != 2 || template["uid"] != "" || template["token"] != "" {
+	var template authDocument
+	if json.Unmarshal(body, &template) != nil || len(template.Sites) != 2 || template.Sites["mahjong-soul"] == nil || template.Sites["riichi-city"] == nil {
 		t.Fatalf("unexpected template: %s", body)
 	}
 	creds := credentials{UID: "test", Token: "fake", Access: "mock"}
@@ -102,5 +102,46 @@ func TestSessionIdentityAndLegacyCache(t *testing.T) {
 		if loaded, migrate, err := store.load(); err != nil || migrate != noMigration || loaded.Access != want {
 			t.Fatalf("expected independent cache %q: %v", want, err)
 		}
+	}
+}
+
+func TestUnifiedConfigMigrationPreservesBothSites(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PAIFU_CONFIG_DIR", dir)
+	t.Setenv("PAIFU_STATE_DIR", filepath.Join(dir, "state"))
+	soul, err := storage("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	city, err := storageForSite("", "riichi-city")
+	if err != nil || soul.config != city.config || soul.state == city.state {
+		t.Fatalf("expected shared config with separate sessions: %v", err)
+	}
+	oldSoul := legacySoulConfig{credentials: credentials{UID: "fake-uid", Token: "fake-token"}, Access: "old-access"}
+	oldCity := cityCredentials{Email: "test@example.invalid", Password: "test-password", Version: cityVersion}
+	if err := savePrivateJSON(soul.config, oldSoul); err != nil {
+		t.Fatal(err)
+	}
+	if err := savePrivateJSON(city.legacyCity, oldCity); err != nil {
+		t.Fatal(err)
+	}
+	if err := soul.migrateConfig(); err != nil {
+		t.Fatal(err)
+	}
+	if loaded, _, err := soul.load(); err != nil || loaded.UID != oldSoul.UID || loaded.Access != oldSoul.Access {
+		t.Fatalf("Mahjong Soul migration failed: %v", err)
+	}
+	if err := soul.writeSite("mahjong-soul", credentials{UID: "new-uid", Token: "new-token"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := soul.migrateConfig(); err != nil {
+		t.Fatal(err)
+	}
+	var loaded cityCredentials
+	if unified, err := readSite(city.config, "riichi-city", &loaded); err != nil || !unified || loaded != oldCity {
+		t.Fatalf("Riichi City config changed: %v", err)
+	}
+	if updated, _, err := soul.load(); err != nil || updated.UID != "new-uid" || updated.Access != "" {
+		t.Fatalf("session reused after account change: %v", err)
 	}
 }

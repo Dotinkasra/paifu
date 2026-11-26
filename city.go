@@ -151,10 +151,6 @@ func runCity(command string, args []string, config string, timeout time.Duration
 	}
 	var id, output string
 	switch command {
-	case "init":
-		if len(args) != 0 {
-			return fail(2, "init takes no arguments.")
-		}
 	case "auth":
 		if len(args) != 0 && (len(args) != 1 || args[0] != "check") {
 			return fail(2, "Use auth or auth check with the Riichi City config file.")
@@ -176,11 +172,12 @@ func runCity(command string, args []string, config string, timeout time.Duration
 	if err != nil {
 		return err
 	}
-	if command == "init" {
-		return storage.initTemplate(cityCredentials{Version: "2.0.6.31622"})
-	}
 	var creds cityCredentials
-	if err := readPrivateJSON(storage.config, &creds); err != nil || strings.TrimSpace(creds.Email) == "" || creds.Password == "" || strings.TrimSpace(creds.Version) == "" {
+	unified, err := readSite(storage.config, "riichi-city", &creds)
+	if !unified && storage.legacyCity != "" && creds.Email == "" && (err == nil || errors.Is(err, os.ErrNotExist)) {
+		err = readPrivateJSON(storage.legacyCity, &creds)
+	}
+	if err != nil || strings.TrimSpace(creds.Email) == "" || creds.Password == "" || strings.TrimSpace(creds.Version) == "" {
 		return fail(3, "Set email, password and version in the private Riichi City config at %s.", storage.config)
 	}
 	creds.Email = strings.TrimSpace(creds.Email)
@@ -188,7 +185,17 @@ func runCity(command string, args []string, config string, timeout time.Duration
 	c := cityClient{http: &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, base: "https://alicdn.mahjong-jp.net"}
 	identity := credentialID(credentials{UID: strings.TrimSpace(creds.Email), Token: creds.Password + "\x00" + creds.Version})
 	var session citySession
-	cached := readPrivateJSON(storage.state, &session) == nil && session.CredentialID == identity && session.SID != "" && session.Device != "" && session.UID != 0
+	validSession := func(path string) bool {
+		return readPrivateJSON(path, &session) == nil && session.CredentialID == identity &&
+			session.SID != "" && session.Device != "" && session.UID != 0
+	}
+	cached := validSession(storage.state)
+	if !cached && storage.legacyCityState != "" && validSession(storage.legacyCityState) {
+		if err := savePrivateJSON(storage.state, session); err != nil {
+			return err
+		}
+		cached = true
+	}
 	login := func() error {
 		var err error
 		session, err = c.login(creds, identity)

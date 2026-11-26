@@ -146,6 +146,7 @@ func registerCredentials(fromStdin bool) (credentials, error) {
 }
 
 func usage() {
+	fmt.Fprintln(os.Stderr, "Config: paifu [--config FILE] {init|migrate}")
 	fmt.Fprintln(os.Stderr, "Riichi City: paifu --site riichi-city [--config FILE] {init|auth|fetch [--output DIR|-] ID|convert < raw.json}")
 	fmt.Fprintln(os.Stderr, "Usage: paifu [--config FILE] [--timeout SECONDS] [--product-version VERSION] [--resource-version VERSION] {init|doctor|auth [check|--stdin]|fetch [--output DIR|-] URL_OR_UUID}")
 }
@@ -189,6 +190,23 @@ func run(args []string) error {
 		return fail(2, "Expected a command and a positive timeout of at most 86400 seconds.")
 	}
 	command, args := args[0], args[1:]
+	if command == "init" || command == "migrate" {
+		if len(args) != 0 {
+			return fail(2, "%s takes no arguments.", command)
+		}
+		auth, err := storage(*config)
+		if err != nil {
+			return err
+		}
+		if command == "init" {
+			return auth.init()
+		}
+		if err := auth.migrateConfig(); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, auth.config)
+		return nil
+	}
 	switch *site {
 	case "riichi-city":
 		return runCity(command, args, *config, time.Duration(*timeout*float64(time.Second)))
@@ -199,7 +217,7 @@ func run(args []string) error {
 	var register, fromStdin bool
 	var identifier, output string
 	switch command {
-	case "doctor", "init":
+	case "doctor":
 		if len(args) != 0 {
 			return fail(2, "%s takes no arguments.", command)
 		}
@@ -246,9 +264,6 @@ func run(args []string) error {
 	auth, err := storage(*config)
 	if err != nil {
 		return err
-	}
-	if command == "init" {
-		return auth.init()
 	}
 	var workspace string
 	var root *os.Root
@@ -306,7 +321,7 @@ func run(args []string) error {
 		}
 	}
 	if register || migrate == combinedConfig {
-		if err := savePrivateJSON(auth.config, creds); err != nil {
+		if err := auth.writeSite("mahjong-soul", creds); err != nil {
 			return err
 		}
 	}
