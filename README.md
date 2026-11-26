@@ -1,9 +1,23 @@
 # paifu
 
-Standalone Mahjong Soul JP replay downloader. The executable reads the same
-credential file as the Python edition, at .local/paifu/auth.json with mode 0600.
-When installed in Epsilon's .local/bin, the executable locates the workspace
-from its own path and restricts file output to that workspace.
+Standalone Mahjong Soul JP replay downloader. The default credential file is
+$XDG_CONFIG_HOME/paifu/auth.json (~/.config/paifu/auth.json when unset).
+The cached lobby token is stored separately in $XDG_STATE_HOME/paifu/session.json
+(~/.local/state/paifu/session.json when unset). Both files use mode 0600.
+
+Run init to create a template, fill in uid and token, and run auth check.
+Init preserves an existing file. Auth also accepts interactive registration.
+
+    paifu init
+    paifu auth check
+    paifu --config ./my-account.json init
+    paifu --config ./my-account.json auth check
+
+Pass --config before the command to select any credential JSON file. Set
+PAIFU_CONFIG_DIR and PAIFU_STATE_DIR to override the default directories.
+Epsilon Reviewer points these at .local/paifu and .local/paifu/state under its
+workspace. Existing combined credential files are split after a successful login.
+A discarded session is regenerated using the configured credentials.
 
 Run from the Epsilon workspace:
 
@@ -14,7 +28,7 @@ Run from the Epsilon workspace:
     ./.local/bin/paifu fetch --output - 'https://game.mahjongsoul.com/?paipu=…'
 
 The last command writes only the Reviewer-compatible JSON to stdout. Diagnostics
-use stderr. Existing credentials can be reused. Use auth to update them.
+use stderr. Use auth to update the selected credential file.
 The global --timeout flag takes seconds and precedes the subcommand.
 Use PAIFU_PRODUCT_VERSION and PAIFU_RESOURCE_VERSION for version overrides.
 

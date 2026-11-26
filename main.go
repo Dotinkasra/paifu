@@ -17,8 +17,6 @@ import (
 	"golang.org/x/term"
 )
 
-const authFile = ".local/paifu/auth.json"
-
 var replayPattern = regexp.MustCompile(`^((?:[0-9]{6}-)?[0-9a-z]{8}(?:-[0-9a-z]{4}){3}-[0-9a-z]{12})(?:_(?:a[0-9]+(?:_[0-3])?|[0-3]))?$`)
 var hexPattern = regexp.MustCompile(`^(?:[0-9]{6}-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
@@ -64,7 +62,7 @@ func randomUUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", bytes[:4], bytes[4:6], bytes[6:8], bytes[8:10], bytes[10:])
 }
 
-func workspace() (string, error) {
+func workspacePath() (string, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -107,23 +105,6 @@ func writeJSON(output io.Writer, value any) error {
 	return encoder.Encode(value)
 }
 
-func loadCredentials(root *os.Root) (credentials, error) {
-	var creds credentials
-	in, err := root.Open(authFile)
-	if err != nil {
-		return creds, fail(3, "Run auth to register credentials before fetching a replay.")
-	}
-	defer in.Close()
-	info, err := in.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-		return creds, fail(3, "Credential file must be a regular file with permissions 0600.")
-	}
-	if err := json.NewDecoder(io.LimitReader(in, 65536)).Decode(&creds); err != nil {
-		return creds, fail(3, "Could not read credentials. Run auth again.")
-	}
-	return validateCredentials(creds)
-}
-
 func validateCredentials(creds credentials) (credentials, error) {
 	creds.UID = strings.TrimSpace(creds.UID)
 	creds.Token = strings.TrimSpace(creds.Token)
@@ -161,7 +142,7 @@ func registerCredentials(fromStdin bool) (credentials, error) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: paifu [--timeout SECONDS] [--product-version VERSION] [--resource-version VERSION] {doctor|auth [check|--stdin]|fetch [--output DIR|-] URL_OR_UUID}")
+	fmt.Fprintln(os.Stderr, "Usage: paifu [--config FILE] [--timeout SECONDS] [--product-version VERSION] [--resource-version VERSION] {init|doctor|auth [check|--stdin]|fetch [--output DIR|-] URL_OR_UUID}")
 }
 
 func fetchArgs(args []string) (input, output string, err error) {
@@ -190,6 +171,7 @@ func run(args []string) error {
 	timeout := flags.Float64("timeout", 20, "")
 	product := flags.String("product-version", os.Getenv("PAIFU_PRODUCT_VERSION"), "")
 	resource := flags.String("resource-version", os.Getenv("PAIFU_RESOURCE_VERSION"), "")
+	config := flags.String("config", "", "credential JSON file")
 	if err := flags.Parse(args); err == flag.ErrHelp {
 		usage()
 		return nil
@@ -204,9 +186,9 @@ func run(args []string) error {
 	var register, fromStdin bool
 	var identifier, output string
 	switch command {
-	case "doctor":
+	case "doctor", "init":
 		if len(args) != 0 {
-			return fail(2, "doctor takes no arguments.")
+			return fail(2, "%s takes no arguments.", command)
 		}
 	case "auth":
 		register = len(args) == 0
@@ -248,16 +230,25 @@ func run(args []string) error {
 		fmt.Fprintf(os.Stderr, "JP route %s found (resource %s, product %s).\n", v.route, v.resource, v.product)
 		return nil
 	}
-	workspace, err := workspace()
+	auth, err := storage(*config)
 	if err != nil {
-		return fail(9, "Could not locate the work directory.")
+		return err
 	}
-	root, err := os.OpenRoot(workspace)
-	if err != nil {
-		return fail(9, "Could not open the work directory.")
+	if command == "init" {
+		return auth.init()
 	}
-	defer root.Close()
+	var workspace string
+	var root *os.Root
 	if command == "fetch" && output != "-" {
+		workspace, err = workspacePath()
+		if err != nil {
+			return fail(9, "Could not locate the work directory.")
+		}
+		root, err = os.OpenRoot(workspace)
+		if err != nil {
+			return fail(9, "Could not open the work directory.")
+		}
+		defer root.Close()
 		dir, err := filepath.Abs(output)
 		if err != nil {
 			return fail(9, "Could not resolve the output directory.")
@@ -269,10 +260,11 @@ func run(args []string) error {
 		output = filepath.Join(relative, "mahjongsoul_paifu_"+identifier+".json")
 	}
 	var creds credentials
+	var migrate bool
 	if register {
 		creds, err = registerCredentials(fromStdin)
 	} else {
-		creds, err = loadCredentials(root)
+		creds, migrate, err = auth.load()
 	}
 	if err != nil {
 		return err
@@ -295,8 +287,13 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	if refreshed {
-		if err := saveJSON(root, authFile, creds); err != nil {
+	if refreshed || migrate {
+		if err := savePrivateJSON(auth.state, session{credentialID(creds), creds.Access}); err != nil {
+			return err
+		}
+	}
+	if register || migrate {
+		if err := savePrivateJSON(auth.config, creds); err != nil {
 			return err
 		}
 	}

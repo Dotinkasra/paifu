@@ -46,7 +46,7 @@ func status(err error) int {
 type credentials struct {
 	UID    string `json:"uid"`
 	Token  string `json:"token"`
-	Access string `json:"access_token,omitempty"`
+	Access string `json:"-"`
 }
 
 type client struct {
