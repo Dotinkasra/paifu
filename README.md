@@ -30,8 +30,7 @@ Run from the Epsilon workspace:
 `auth check` to check only that site. Empty entries are skipped in an all-site
 check. A failed check is reported without stopping the other checks.
 
-The last command writes only the Reviewer-compatible JSON to stdout. Diagnostics
-use stderr. Use auth to update the selected credential file.
+The last command writes MJAI JSON Lines to stdout. Diagnostics use stderr. Use auth to update the selected credential file.
 The global --timeout flag takes seconds and precedes the subcommand.
 Use PAIFU_PRODUCT_VERSION and PAIFU_RESOURCE_VERSION for version overrides.
 
@@ -44,7 +43,7 @@ Use PAIFU_PRODUCT_VERSION and PAIFU_RESOURCE_VERSION for version overrides.
 | 5 | Network or gateway error |
 | 6 | RPC timeout |
 | 7 | Replay unavailable or access rejected |
-| 8 | Protobuf or replay decoding error |
+| 8 | Replay decoding or conversion error |
 | 9 | Local output error |
 
 Build from this repository with an existing Go toolchain using ./build. The
@@ -71,8 +70,40 @@ From the Epsilon workspace:
 In the Web Reviewer, choose Riichi City and paste the 20-character record ID.
 A trailing `@0` through `@3` is accepted as part of copied input and removed
 for retrieval. Choose the analysis seat on the Reviewer confirmation screen.
-`fetch` and `convert` produce MJAI JSON Lines. The converter reports unknown
-actions or outcomes as errors. Compatibility has been checked with standard
-four-player samples.
+The converter reports unknown actions or outcomes as errors. Compatibility
+has been checked with standard four-player samples.
 
 Tile codes were cross-checked with [Akagi's Riichi City mapping](https://github.com/shinkuan/Akagi/blob/v3/src/bridge/riichi_city/consts.rs).
+
+
+## Output formats and offline conversion
+
+Both providers default to MJAI JSON Lines (`.mjai`). Use `--format tenhou`
+for Tenhou editor JSON (`.tenhou.json`) or `--format both` to write both forms
+from one download. `fetch --output` selects a directory (the current directory
+by default). A single format can also use `--output -` for stdout.
+
+    ./paifu fetch '<Mahjong Soul JP share URL>' --format both --output ./records
+    ./paifu --site riichi-city fetch '<record ID>' --format tenhou --output ./records
+
+Use `convert` to auto-detect MJAI JSON Lines or Tenhou editor JSON. Previously
+saved Mahjong Soul and Riichi City source JSON also work as conversion inputs.
+Use a file or stdin as input and a file or stdout as output. No login is needed.
+
+    ./paifu convert ./records/game.mjai --format tenhou --output ./records/game.tenhou.json
+    ./paifu convert ./records/game.tenhou.json --format mjai --output ./records/game.mjai
+    ./paifu convert --format tenhou < ./records/game.mjai > ./records/game.tenhou.json
+
+Tenhou editor JSON is the payload for [Tenhou /6](https://tenhou.net/6/)
+after `#json=` (URL-encode the JSON when constructing a link). Editor JSON
+groups actions by seat and stores a list of dora indicators. MJAI conversion
+reconstructs the action order; the timing of kan dora follows Tenhou rules.
+Editor score descriptions are preserved as optional MJAI metadata for
+round trips. The formats can lack information such as tenpai on a zero-payment
+draw or the number of unseen red tiles. MJAI inputs with hidden hands or no
+opening scores cannot be exported as a full editor record.
+
+References: [MJAI protocol](https://gimite.net/pukiwiki/index.php?Mjai%20%E9%BA%BB%E9%9B%80AI%E5%AF%BE%E6%88%A6%E3%82%B5%E3%83%BC%E3%83%90),
+[Tenhou editor format example](https://note.com/nonomy_mj/n/n0eea314a0b75),
+[kobalab's Tenhou JSON writer](https://github.com/kobalab/tenhou-url-log/blob/master/lib/logconv.js),
+and [mjai-reviewer's Tenhou JSON reader](https://github.com/Equim-chan/mjai-reviewer/blob/master/convlog/src/conv.rs).

@@ -155,7 +155,7 @@ Commands:
   doctor     Check the Mahjong Soul JP route and versions
   auth       Authenticate with the selected site
   fetch      Download a replay
-  convert    Convert Riichi City JSON from stdin to MJAI
+  convert    Convert between MJAI and Tenhou editor JSON
 
 Global options (before COMMAND):
   --site SITE                 mahjong-soul or riichi-city
@@ -194,18 +194,16 @@ func commandHelp(site, command string) error {
 		}
 	case "fetch":
 		if site == "riichi-city" {
-			usage = "paifu --site riichi-city [--config FILE] fetch [--output DIR|-] ID"
-			description = "Download a Riichi City replay as MJAI JSON Lines. ID is the 20-character replay ID, optionally followed by @0 through @3."
+			usage = "paifu --site riichi-city [--config FILE] fetch [--format mjai|tenhou|both] [--output DIR|-] ID"
+			description = "Download a Riichi City replay. ID is the 20-character replay ID, optionally followed by @0 through @3."
 		} else {
-			usage = "paifu [--config FILE] fetch [--output DIR|-] URL_OR_UUID"
+			usage = "paifu [--config FILE] fetch [--format mjai|tenhou|both] [--output DIR|-] URL_OR_UUID"
 			description = "Download a replay from a Mahjong Soul JP share URL or replay UUID."
 		}
-		description += "\n--output DIR saves to that directory (default: current directory). --output - writes to stdout."
+		description += "\n--format mjai is the default. Use tenhou for editor JSON, or both to save both files.\n--output DIR saves to that directory (default: current directory). --output - writes to stdout."
 	case "convert":
-		if site == "riichi-city" {
-			usage = "paifu --site riichi-city convert < raw.json > replay.mjai"
-			description = "Read a saved Riichi City replay from stdin and write MJAI JSON Lines to stdout."
-		}
+		usage = "paifu convert [--format mjai|tenhou] [--output FILE|-] [FILE|-]"
+		description = "Auto-detect MJAI JSON Lines or Tenhou editor JSON. Defaults to stdin, stdout and MJAI output."
 	default:
 		return fail(2, "Unknown command. See paifu --help.")
 	}
@@ -214,26 +212,6 @@ func commandHelp(site, command string) error {
 	}
 	fmt.Fprintf(os.Stdout, "Usage: %s\n\n%s\n", usage, description)
 	return nil
-}
-
-func fetchArgs(args []string) (input, output string, err error) {
-	output = "."
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--output" {
-			i++
-			if i == len(args) || args[i] == "" {
-				return "", "", fail(2, "--output requires a directory or -.")
-			}
-			output = args[i]
-		} else if value, ok := strings.CutPrefix(args[i], "--output="); ok && value != "" {
-			output = value
-		} else if input == "" && !strings.HasPrefix(args[i], "-") {
-			input = args[i]
-		} else {
-			return "", "", fail(2, "Expected one replay URL or UUID.")
-		}
-	}
-	return input, output, nil
 }
 
 func run(args []string) error {
@@ -292,11 +270,15 @@ func run(args []string) error {
 			})
 		}
 	}
+	if command == "convert" {
+		return runConvert(args)
+	}
 	if *site == "riichi-city" {
 		return runCity(command, args, *config, time.Duration(*timeout*float64(time.Second)))
 	}
 	var register, fromStdin bool
-	var identifier, output string
+	var identifier string
+	var output outputOptions
 	switch command {
 	case "doctor":
 		if len(args) != 0 {
@@ -320,15 +302,15 @@ func run(args []string) error {
 			return fail(2, "Expected auth, auth --stdin, or auth check.")
 		}
 	case "fetch":
-		input, dir, err := fetchArgs(args)
+		var err error
+		output, err = recordArgs(args, false)
 		if err != nil {
 			return err
 		}
-		identifier, err = replayID(input)
+		identifier, err = replayID(output.input)
 		if err != nil {
 			return err
 		}
-		output = dir
 	default:
 		return fail(2, "Unknown command. See paifu --help.")
 	}
@@ -346,27 +328,10 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	var workspace string
-	var root *os.Root
-	if command == "fetch" && output != "-" {
-		workspace, err = workspacePath()
-		if err != nil {
-			return fail(9, "Could not locate the work directory.")
+	if command == "fetch" && output.path != "-" {
+		if _, _, err := recordOutput(output.path); err != nil {
+			return err
 		}
-		root, err = os.OpenRoot(workspace)
-		if err != nil {
-			return fail(9, "Could not open the work directory.")
-		}
-		defer root.Close()
-		dir, err := filepath.Abs(output)
-		if err != nil {
-			return fail(9, "Could not resolve the output directory.")
-		}
-		relative, err := filepath.Rel(workspace, dir)
-		if err != nil || !filepath.IsLocal(relative) {
-			return fail(9, "Output must be inside the work directory.")
-		}
-		output = filepath.Join(relative, "mahjongsoul_paifu_"+identifier+".json")
 	}
 	var creds credentials
 	var migrate migration
@@ -414,17 +379,11 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	if output == "-" {
-		if err := writeJSON(os.Stdout, result); err != nil {
-			return fail(9, "Could not write replay JSON to stdout.")
-		}
-		return nil
+	mjai, err := soulMJAI(result)
+	if err != nil {
+		return fail(8, "Mahjong Soul conversion failed: %v", err)
 	}
-	if err := saveJSON(root, output, result); err != nil {
-		return err
-	}
-	fmt.Fprintln(os.Stderr, filepath.Join(workspace, output))
-	return nil
+	return emitRecords(output, "mahjongsoul_paifu_"+identifier, mjai)
 }
 
 func main() {

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -133,38 +132,28 @@ func (c cityClient) login(creds cityCredentials, identity string) (citySession, 
 }
 
 func runCity(command string, args []string, config string, timeout time.Duration) error {
-	if command == "convert" {
-		if len(args) != 0 {
-			return fail(2, "Usage: paifu --site riichi-city convert < raw.json")
-		}
-		const limit = 16 << 20
-		raw, err := io.ReadAll(io.LimitReader(os.Stdin, limit+1))
-		if err != nil || len(raw) > limit {
-			return fail(8, "Could not read Riichi City JSON (limit 16 MiB).")
-		}
-		data, err := cityMJAI(raw)
-		if err != nil {
-			return err
-		}
-		_, err = os.Stdout.Write(data)
-		return err
-	}
-	var id, output string
+	var id string
+	var output outputOptions
 	switch command {
 	case "auth":
 		if len(args) != 0 && (len(args) != 1 || args[0] != "check") {
 			return fail(2, "Use auth or auth check with the Riichi City config file.")
 		}
 	case "fetch":
-		input, dir, err := fetchArgs(args)
+		var err error
+		output, err = recordArgs(args, false)
 		if err != nil {
 			return err
 		}
-		if !cityID.MatchString(input) {
+		if !cityID.MatchString(output.input) {
 			return fail(2, "Expected a Riichi City record ID, optionally followed by @0 through @3.")
 		}
-		id, _, _ = strings.Cut(input, "@")
-		output = dir
+		if output.path != "-" {
+			if _, _, err := recordOutput(output.path); err != nil {
+				return err
+			}
+		}
+		id, _, _ = strings.Cut(output.input, "@")
 	default:
 		return fail(2, "Expected init, auth, fetch, or convert for Riichi City.")
 	}
@@ -233,25 +222,5 @@ func runCity(command string, args []string, config string, timeout time.Duration
 	if err != nil {
 		return err
 	}
-	if output == "-" {
-		_, err = os.Stdout.Write(data)
-		return err
-	}
-	if err := os.MkdirAll(output, 0700); err != nil {
-		return fail(9, "Could not create the output directory.")
-	}
-	root, err := os.OpenRoot(output)
-	if err != nil {
-		return fail(9, "Could not open the output directory.")
-	}
-	defer root.Close()
-	name := "riichi_city_" + id + ".mjai"
-	if err := saveOutput(root, name, func(out io.Writer) error {
-		_, err := out.Write(data)
-		return err
-	}); err != nil {
-		return err
-	}
-	fmt.Fprintln(os.Stderr, filepath.Join(output, name))
-	return nil
+	return emitRecords(output, "riichi_city_"+id, data)
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -24,6 +25,20 @@ type cityRound struct {
 	Events  []cityEvent  `json:"handEventRecord"`
 }
 
+type cityWinDetail struct {
+	ID     int64 `json:"user_id"`
+	Ura    []int `json:"li_bao_card"`
+	Points int   `json:"all_point"`
+	Fu     int   `json:"all_fu"`
+	Fan    int   `json:"all_fang_num"`
+	Yakus  []struct {
+		ID  int `json:"fang_type"`
+		Fan int `json:"fang_num"`
+	} `json:"fang_info"`
+}
+
+var cityYakuNames = strings.Fields("立直 門前清自摸和 一発 嶺上開花 海底摸月 河底撈魚 槍槓 役牌中 役牌發 役牌白 場風牌 自風牌 一盃口 平和 断么九 両立直 対々和 七対子 三暗刻 三槓子 混老頭 混全帯么九 一気通貫 三色同順 小三元 三色同刻 純全帯么九 混一色 二盃口 清一色 流し満貫 天和 地和 人和 国士無双 国士無双１３面 九蓮宝燈 純正九蓮宝燈 四暗刻 四暗刻単騎 四槓子 清老頭 字一色 大四喜 小四喜 大三元 緑一色 緑一色 八連荘 赤ドラ ドラ 裏ドラ")
+
 type cityEventData struct {
 	Hand    []int `json:"hand_cards"`
 	Dealer  int   `json:"dealer_pos"`
@@ -36,20 +51,17 @@ type cityEventData struct {
 		ID     int64 `json:"user_id"`
 		Points int   `json:"hand_points"`
 	} `json:"user_info_list"`
-	Draw       int   `json:"in_card"`
-	Action     int   `json:"action"`
-	Card       int   `json:"card"`
-	Group      []int `json:"group_cards"`
-	Reach      bool  `json:"is_li_zhi"`
-	Move       []int `json:"move_cards_pos"`
-	Tsumogiri  bool  `json:"robot_tsumogiri"`
-	Indicators []int `json:"cards"`
-	End        *int  `json:"end_type"`
-	Wins       []struct {
-		ID  int64 `json:"user_id"`
-		Ura []int `json:"li_bao_card"`
-	} `json:"win_info"`
-	Profit []struct {
+	Draw       int             `json:"in_card"`
+	Action     int             `json:"action"`
+	Card       int             `json:"card"`
+	Group      []int           `json:"group_cards"`
+	Reach      bool            `json:"is_li_zhi"`
+	Move       []int           `json:"move_cards_pos"`
+	Tsumogiri  bool            `json:"robot_tsumogiri"`
+	Indicators []int           `json:"cards"`
+	End        *int            `json:"end_type"`
+	Wins       []cityWinDetail `json:"win_info"`
+	Profit     []struct {
 		ID     int64 `json:"user_id"`
 		Points *int  `json:"user_point"`
 	} `json:"user_profit"`
@@ -375,31 +387,46 @@ func convertCityRound(out *json.Encoder, seats map[int64]int, east int, hand cit
 				if len(wins) == 0 || len(wins) != len(data.Wins) {
 					return nil, fmt.Errorf("missing win actions")
 				}
+				details := make(map[int]cityWinDetail, len(data.Wins))
+				for _, detail := range data.Wins {
+					if seat, ok := seats[detail.ID]; ok {
+						details[seat] = detail
+					}
+				}
+				// The replay supplies aggregate deltas. Allocate the secondary wins
+				// first, then keep honba and deposits in the remaining first result.
+				changes := splitRonDeltas(deltas, len(wins), func(i int) (int, int, int) {
+					w := wins[i]
+					return w.actor, w.target, details[w.actor].Points
+				})
 				for i, result := range wins {
 					if (*data.End == 1) != (result.actor == result.target) {
 						return nil, fmt.Errorf("win type mismatch")
 					}
-					var ura []string
-					found := false
-					for _, detail := range data.Wins {
-						if seat, ok := seats[detail.ID]; ok && seat == result.actor {
-							ura, err = cityTiles(detail.Ura)
-							if err != nil {
-								return nil, err
-							}
-							found = true
-							break
-						}
-					}
+					detail, found := details[result.actor]
 					if !found {
 						return nil, fmt.Errorf("missing win details")
 					}
-					// The source reports aggregate round changes. Emit them once so multiple ron are additive.
-					change := make([]int, n)
-					if i == 0 {
-						change = deltas
+					ura, err := cityTiles(detail.Ura)
+					if err != nil {
+						return nil, err
 					}
-					out.Encode(mjaiEvent{"type": "hora", "actor": result.actor, "target": result.target, "pai": result.tile, "deltas": change, "ura_markers": ura})
+					payments := slices.Clone(changes[i])
+					if result.actor == result.target {
+						for seat := range payments {
+							if seat != result.actor {
+								payments[seat] += start.Honba * 100
+							}
+						}
+					}
+					score := editorWinScore(mjaiLine{Actor: result.actor, Target: result.target, Fu: detail.Fu, Fan: detail.Fan, Points: detail.Points, Deltas: payments}, oya, n)
+					editorDetail := []any{result.actor, result.target, result.actor, score}
+					for _, yaku := range detail.Yakus {
+						if yaku.ID >= 0 && yaku.ID < len(cityYakuNames) && yaku.Fan > 0 {
+							editorDetail = append(editorDetail, fmt.Sprintf("%s(%d飜)", cityYakuNames[yaku.ID], yaku.Fan))
+						}
+					}
+					out.Encode(mjaiEvent{"type": "hora", "actor": result.actor, "target": result.target, "pai": result.tile, "deltas": changes[i], "ura_markers": ura, "tenhou_detail": editorDetail})
 				}
 			case 6:
 				out.Encode(mjaiEvent{"type": "ryukyoku", "reason": "kyushukyuhai", "deltas": deltas})
