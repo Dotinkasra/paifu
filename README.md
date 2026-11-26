@@ -1,129 +1,86 @@
 # paifu
 
-Standalone Mahjong Soul JP and Riichi City replay downloader and offline
-converter for MJAI and Tenhou editor JSON. The default
-credential file is `$XDG_CONFIG_HOME/paifu/auth.json` (falling back to
-`~/.config/paifu/auth.json`). It has one entry per provider under `sites`.
+Download Mahjong Soul JP and Riichi City replays and convert between MJAI
+JSON Lines and Tenhou /6 editor JSON.
 
-Use `paifu init` to generate the full template (mode 0600). Fill in the
-providers you use. `paifu migrate` merges legacy flat Mahjong Soul credentials
-and the default sibling `riichi-city.json` into `auth.json`. It leaves the
-old Riichi City file in place and is safe to rerun on a unified config.
-Explicitly selected legacy flat files are also readable.
+## Commands
 
-Pass `--config FILE` before the command to select a different config.
-Sessions are private and keyed by provider, canonical config path, and
-credential identity. Symlinks to the same file share a session. Changing one
-provider's credentials invalidates that provider's session.
-`PAIFU_CONFIG_DIR` and `PAIFU_STATE_DIR` override the default directories.
-The Epsilon workspace wrapper and Reviewer use `.local/paifu` and
-`.local/paifu/state`.
+### `init` and `migrate`
 
-Run from the Epsilon workspace:
+Run `paifu init` to create a private config template (mode `0600`). The default
+is `$XDG_CONFIG_HOME/paifu/auth.json`, or `~/.config/paifu/auth.json` if unset.
+Fill in the credentials for the sites you use.
 
-    ./paifu doctor
-    ./paifu auth
-    ./paifu auth check
-    ./paifu fetch 'https://game.mahjongsoul.com/?paipu=…' --output ./records
-    ./paifu fetch --output - 'https://game.mahjongsoul.com/?paipu=…'
+```json
+{
+  "sites": {
+    "mahjong-soul": { "uid": "", "token": "" },
+    "riichi-city": { "email": "", "password": "", "version": "2.0.6.31622" }
+  }
+}
+```
 
-`./paifu auth check` checks all configured sites. Pass `--site SITE` before
-`auth check` to check only that site. Empty entries are skipped in an all-site
-check. A failed check is reported without stopping the other checks.
+`init` preserves existing files. Run `paifu migrate` to merge the old flat
+`auth.json` and its sibling `riichi-city.json` into the shared layout.
 
-The last command writes MJAI JSON Lines to stdout. Diagnostics use stderr.
-Use `auth` to update the selected credential file.
-The global --timeout flag takes seconds and precedes the subcommand.
-Use PAIFU_PRODUCT_VERSION and PAIFU_RESOURCE_VERSION for version overrides.
+### `auth` and `doctor`
 
-| Exit | Meaning |
-| --- | --- |
-| 0 | Success |
-| 2 | CLI usage or replay ID/URL error |
-| 3 | Missing or rejected credentials |
-| 4 | JP client version, route or RPC compatibility error |
-| 5 | Network or gateway error |
-| 6 | RPC timeout |
-| 7 | Replay unavailable or access rejected |
-| 8 | Replay decoding or conversion error |
-| 9 | Local output error |
+```sh
+paifu auth check
+paifu --site riichi-city auth check
+paifu doctor
+```
 
-Build from the Epsilon workspace with an existing Go toolchain using
-`./paifu-go/build`. The build uses repository-local caches and writes
-`.local/bin/paifu`, which the workspace wrapper and Reviewer use. The Go binary
-runs without Python, uv, or protoc. See [PROTOCOL.md](PROTOCOL.md) for the
-embedded schema and how to refresh it.
+`auth check` checks all configured sites unless `--site` is given. Empty
+entries are skipped and failed checks produce a nonzero exit status.
+`paifu auth` prompts for a Yostar UID and token. Use `auth --stdin` to enter
+those credentials as JSON. `paifu --site riichi-city auth` signs in with the
+configured email and password. `doctor` checks the Mahjong Soul JP route and
+client versions.
 
-## Riichi City (麻雀一番街)
+### `fetch`
 
-Fill in `email` and `password` under `sites.riichi-city` and update
-`version` if the PC client version changes. A successful login caches the SID
-and account ID. Fetches reuse that session and retry once after relogin if it
-is rejected.
+Pass a Mahjong Soul JP share URL or replay UUID, or a Riichi City
+20-character record ID with an optional `@0` through `@3` suffix. The site
+is detected automatically unless `--site` is given.
 
-From the Epsilon workspace:
+```sh
+paifu fetch "$REPLAY"
+printf '%s\n' "$REPLAY" | paifu fetch --format both --output ./records
+```
 
-    ./paifu init
-    # Edit sites.riichi-city in .local/paifu/auth.json
-    ./paifu --site riichi-city auth
-    ./paifu --site riichi-city fetch --output ./records 'RECORD_ID'
-    ./paifu --site riichi-city fetch --output - 'RECORD_ID'
-    ./paifu convert < raw.json > replay.mjai
+Omit the replay argument or use `-` to read one line from stdin.
+`--format mjai` (default) writes `.mjai`, `--format tenhou` writes
+`.tenhou.json`, and `--format both` saves both from one download.
+`--output DIR` defaults to the current directory. Use `--output -` for
+stdout with a single format.
 
-In the Web Reviewer, choose Riichi City and paste the 20-character record ID.
-A trailing `@0` through `@3` is accepted as part of copied input and removed
-for retrieval. Choose the analysis seat on the Reviewer confirmation screen.
-The converter reports unknown actions or outcomes as errors. Compatibility
-has been checked with standard four-player samples.
+### `convert`
 
-Tile codes were cross-checked with [Akagi's Riichi City mapping](https://github.com/shinkuan/Akagi/blob/v3/src/bridge/riichi_city/consts.rs).
+```sh
+paifu convert game.mjai --format tenhou --output game.tenhou.json
+paifu convert game.tenhou.json --format mjai --output game.mjai
+```
 
-## Output formats and offline conversion
+Conversion is offline and auto-detects MJAI JSON Lines, Tenhou editor JSON,
+and saved source JSON from either provider. Input defaults to stdin, output
+defaults to stdout, and the output format defaults to MJAI. Full editor
+export requires visible hands and opening scores. Some details, such as
+tenpai status in a zero-payment draw, may be unavailable after conversion.
 
-With `fetch`, the provider is detected from the input by default. Supported
-inputs are a Mahjong Soul JP share URL or replay UUID, and a Riichi City
-20-character record ID with an optional seat suffix. Pass the input as an
-argument or pipe it to stdin. Use `fetch -` to read explicitly from stdin.
-Specify `--site SITE` before `fetch` to restrict it to that provider.
+Tenhou editor files are the JSON payload for [Tenhou /6](https://tenhou.net/6/).
+URL-encode the payload when adding it after `#json=`.
+See the [editor format example](https://note.com/nonomy_mj/n/n0eea314a0b75)
+and the [MJAI protocol](https://gimite.net/pukiwiki/index.php?Mjai%20%E9%BA%BB%E9%9B%80AI%E5%AF%BE%E6%88%A6%E3%82%B5%E3%83%BC%E3%83%90).
 
-    printf '%s\n' "$REPLAY" | ./paifu fetch --output ./records
+## Global options
 
-Use `./paifu -h`, `./paifu fetch -h`, `./paifu --site riichi-city fetch -h`,
-or `./paifu convert -h` for usage. `--help` works in the same positions.
+Pass `--config FILE` or `--site SITE` before the command. Sessions are stored
+separately by site and config path under `$XDG_STATE_HOME/paifu` (default
+`~/.local/state/paifu`). `PAIFU_CONFIG_DIR` and `PAIFU_STATE_DIR` override the
+default directories. Run `paifu -h` or `paifu COMMAND -h` for usage.
 
-| `fetch --format` | Output |
-| --- | --- |
-| `mjai` (default) | MJAI JSON Lines, `.mjai` |
-| `tenhou` | Tenhou /6 editor JSON, `.tenhou.json` |
-| `both` | Both files from one download |
+## Build
 
-`fetch --output DIR` saves in the given directory or the current directory by
-default. Use `--output -` for stdout with either single format. `both` requires
-directory output.
-
-    ./paifu fetch '<Mahjong Soul JP share URL>' --format both --output ./records
-    ./paifu --site riichi-city fetch '<record ID>' --format tenhou --output ./records
-
-Use `convert` to auto-detect MJAI JSON Lines or Tenhou editor JSON. Previously
-saved Mahjong Soul and Riichi City source JSON also work as conversion inputs.
-Use `--format mjai` (default) or `--format tenhou`. The input is stdin when
-FILE is omitted or set to `-`. Output is stdout when `--output` is omitted or
-set to `-`. Conversion needs no login.
-
-    ./paifu convert ./records/game.mjai --format tenhou --output ./records/game.tenhou.json
-    ./paifu convert ./records/game.tenhou.json --format mjai --output ./records/game.mjai
-    ./paifu convert --format tenhou < ./records/game.mjai > ./records/game.tenhou.json
-
-Tenhou editor JSON is the payload for [Tenhou /6](https://tenhou.net/6/)
-after `#json=` (URL-encode the JSON when constructing a link). Editor JSON
-groups actions by seat and stores a list of dora indicators. MJAI conversion
-reconstructs the action order; the timing of kan dora follows Tenhou rules.
-Editor score descriptions are preserved as optional MJAI metadata for
-round trips. The formats can omit information such as tenpai on a zero-payment
-draw or the number of unseen red tiles. MJAI inputs with hidden hands or no
-opening scores cannot be exported as a full editor record.
-
-References: [MJAI protocol](https://gimite.net/pukiwiki/index.php?Mjai%20%E9%BA%BB%E9%9B%80AI%E5%AF%BE%E6%88%A6%E3%82%B5%E3%83%BC%E3%83%90),
-[Tenhou editor format example](https://note.com/nonomy_mj/n/n0eea314a0b75),
-[kobalab's Tenhou JSON writer](https://github.com/kobalab/tenhou-url-log/blob/master/lib/logconv.js),
-and [mjai-reviewer's Tenhou JSON reader](https://github.com/Equim-chan/mjai-reviewer/blob/master/convlog/src/conv.rs).
+With Go installed, run `go build -o paifu .`. See [PROTOCOL.md](PROTOCOL.md)
+for the embedded Mahjong Soul schema.
