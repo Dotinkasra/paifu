@@ -1,6 +1,7 @@
 # paifu
 
-Standalone Mahjong Soul JP and Riichi City replay downloader. The default
+Standalone Mahjong Soul JP and Riichi City replay downloader and offline
+converter for MJAI and Tenhou editor JSON. The default
 credential file is `$XDG_CONFIG_HOME/paifu/auth.json` (falling back to
 `~/.config/paifu/auth.json`). It has one entry per provider under `sites`.
 
@@ -30,7 +31,8 @@ Run from the Epsilon workspace:
 `auth check` to check only that site. Empty entries are skipped in an all-site
 check. A failed check is reported without stopping the other checks.
 
-The last command writes MJAI JSON Lines to stdout. Diagnostics use stderr. Use auth to update the selected credential file.
+The last command writes MJAI JSON Lines to stdout. Diagnostics use stderr.
+Use `auth` to update the selected credential file.
 The global --timeout flag takes seconds and precedes the subcommand.
 Use PAIFU_PRODUCT_VERSION and PAIFU_RESOURCE_VERSION for version overrides.
 
@@ -46,9 +48,10 @@ Use PAIFU_PRODUCT_VERSION and PAIFU_RESOURCE_VERSION for version overrides.
 | 8 | Replay decoding or conversion error |
 | 9 | Local output error |
 
-Build from this repository with an existing Go toolchain using ./build. The
-build uses a repository-local cache and writes ../paifu. No Python,
-uv, or protoc is needed to run the resulting binary. See PROTOCOL.md for the
+Build from the Epsilon workspace with an existing Go toolchain using
+`./paifu-go/build`. The build uses repository-local caches and writes
+`.local/bin/paifu`, which the workspace wrapper and Reviewer use. The Go binary
+runs without Python, uv, or protoc. See [PROTOCOL.md](PROTOCOL.md) for the
 embedded schema and how to refresh it.
 
 ## Riichi City (麻雀一番街)
@@ -65,7 +68,7 @@ From the Epsilon workspace:
     ./paifu --site riichi-city auth
     ./paifu --site riichi-city fetch --output ./records 'RECORD_ID'
     ./paifu --site riichi-city fetch --output - 'RECORD_ID'
-    ./paifu --site riichi-city convert < raw.json > replay.mjai
+    ./paifu convert < raw.json > replay.mjai
 
 In the Web Reviewer, choose Riichi City and paste the 20-character record ID.
 A trailing `@0` through `@3` is accepted as part of copied input and removed
@@ -75,20 +78,29 @@ has been checked with standard four-player samples.
 
 Tile codes were cross-checked with [Akagi's Riichi City mapping](https://github.com/shinkuan/Akagi/blob/v3/src/bridge/riichi_city/consts.rs).
 
-
 ## Output formats and offline conversion
 
-Both providers default to MJAI JSON Lines (`.mjai`). Use `--format tenhou`
-for Tenhou editor JSON (`.tenhou.json`) or `--format both` to write both forms
-from one download. `fetch --output` selects a directory (the current directory
-by default). A single format can also use `--output -` for stdout.
+Use `./paifu -h`, `./paifu fetch -h`, `./paifu --site riichi-city fetch -h`,
+or `./paifu convert -h` for usage. `--help` works in the same positions.
+
+| `fetch --format` | Output |
+| --- | --- |
+| `mjai` (default) | MJAI JSON Lines, `.mjai` |
+| `tenhou` | Tenhou /6 editor JSON, `.tenhou.json` |
+| `both` | Both files from one download |
+
+`fetch --output DIR` saves in the given directory or the current directory by
+default. Use `--output -` for stdout with either single format. `both` requires
+directory output.
 
     ./paifu fetch '<Mahjong Soul JP share URL>' --format both --output ./records
     ./paifu --site riichi-city fetch '<record ID>' --format tenhou --output ./records
 
 Use `convert` to auto-detect MJAI JSON Lines or Tenhou editor JSON. Previously
 saved Mahjong Soul and Riichi City source JSON also work as conversion inputs.
-Use a file or stdin as input and a file or stdout as output. No login is needed.
+Use `--format mjai` (default) or `--format tenhou`. The input is stdin when
+FILE is omitted or set to `-`. Output is stdout when `--output` is omitted or
+set to `-`. Conversion needs no login.
 
     ./paifu convert ./records/game.mjai --format tenhou --output ./records/game.tenhou.json
     ./paifu convert ./records/game.tenhou.json --format mjai --output ./records/game.mjai
@@ -99,7 +111,7 @@ after `#json=` (URL-encode the JSON when constructing a link). Editor JSON
 groups actions by seat and stores a list of dora indicators. MJAI conversion
 reconstructs the action order; the timing of kan dora follows Tenhou rules.
 Editor score descriptions are preserved as optional MJAI metadata for
-round trips. The formats can lack information such as tenpai on a zero-payment
+round trips. The formats can omit information such as tenpai on a zero-payment
 draw or the number of unseen red tiles. MJAI inputs with hidden hands or no
 opening scores cannot be exported as a full editor record.
 

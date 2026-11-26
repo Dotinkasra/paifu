@@ -154,7 +154,7 @@ Commands:
   migrate    Merge legacy credential files
   doctor     Check the Mahjong Soul JP route and versions
   auth       Authenticate with the selected site
-  fetch      Download a replay
+  fetch      Download as MJAI (default), Tenhou editor JSON, or both
   convert    Convert between MJAI and Tenhou editor JSON
 
 Global options (before COMMAND):
@@ -193,24 +193,47 @@ func commandHelp(site, command string) error {
 			description = "Enter a Yostar UID and token interactively, or use --stdin to read a JSON object with uid and token. Use auth check to check all configured sites, or pass --site before auth to check only that site."
 		}
 	case "fetch":
+		example := "paifu fetch --format both --output ./records URL_OR_UUID"
 		if site == "riichi-city" {
 			usage = "paifu --site riichi-city [--config FILE] fetch [--format mjai|tenhou|both] [--output DIR|-] ID"
 			description = "Download a Riichi City replay. ID is the 20-character replay ID, optionally followed by @0 through @3."
+			example = "paifu --site riichi-city fetch --format both --output ./records ID"
 		} else {
 			usage = "paifu [--config FILE] fetch [--format mjai|tenhou|both] [--output DIR|-] URL_OR_UUID"
 			description = "Download a replay from a Mahjong Soul JP share URL or replay UUID."
 		}
-		description += "\n--format mjai is the default. Use tenhou for editor JSON, or both to save both files.\n--output DIR saves to that directory (default: current directory). --output - writes to stdout."
+		description += `
+
+Options:
+  --format mjai     MJAI JSON Lines (.mjai, default)
+  --format tenhou   Tenhou /6 editor JSON (.tenhou.json)
+  --format both     Save both files from one download
+  --output DIR      Save in DIR (default: current directory)
+  --output -        Write to stdout with mjai or tenhou
+
+Example: ` + example
 	case "convert":
 		usage = "paifu convert [--format mjai|tenhou] [--output FILE|-] [FILE|-]"
-		description = "Auto-detect MJAI JSON Lines or Tenhou editor JSON. Defaults to stdin, stdout and MJAI output."
+		description = `Convert a replay offline. Detects MJAI JSON Lines, Tenhou /6 editor JSON,
+or saved Mahjong Soul and Riichi City source JSON.
+
+Options:
+  --format mjai     Write MJAI JSON Lines (default)
+  --format tenhou   Write Tenhou /6 editor JSON
+  --output FILE     Write to FILE
+  --output -        Write to stdout (default)
+  FILE or -         Read FILE, or stdin when omitted or set to -
+
+Examples:
+  paifu convert game.mjai --format tenhou --output game.tenhou.json
+  paifu convert game.tenhou.json --format mjai --output game.mjai`
 	default:
 		return fail(2, "Unknown command. See paifu --help.")
 	}
 	if usage == "" {
 		return fail(2, "%s is unavailable for %s. See paifu --help.", command, site)
 	}
-	fmt.Fprintf(os.Stdout, "Usage: %s\n\n%s\n", usage, description)
+	fmt.Fprintf(os.Stdout, "Usage: %s\n\n%s\n", usage, strings.TrimRight(description, "\n"))
 	return nil
 }
 
