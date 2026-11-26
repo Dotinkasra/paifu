@@ -80,6 +80,10 @@ func workspacePath() (string, error) {
 }
 
 func saveJSON(root *os.Root, name string, value any) error {
+	return saveOutput(root, name, func(out io.Writer) error { return writeJSON(out, value) })
+}
+
+func saveOutput(root *os.Root, name string, write func(io.Writer) error) error {
 	dir := filepath.Dir(name)
 	if err := root.MkdirAll(dir, 0700); err != nil {
 		return fail(9, "Could not create the output directory.")
@@ -87,13 +91,13 @@ func saveJSON(root *os.Root, name string, value any) error {
 	tmp := filepath.Join(dir, ".paifu-"+randomUUID())
 	out, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return fail(9, "Could not open a JSON output file.")
+		return fail(9, "Could not open an output file.")
 	}
 	defer root.Remove(tmp)
-	err = writeJSON(out, value)
+	err = write(out)
 	closeErr := out.Close()
 	if err != nil || closeErr != nil || root.Rename(tmp, name) != nil {
-		return fail(9, "Could not save JSON.")
+		return fail(9, "Could not save output.")
 	}
 	return nil
 }
@@ -142,6 +146,7 @@ func registerCredentials(fromStdin bool) (credentials, error) {
 }
 
 func usage() {
+	fmt.Fprintln(os.Stderr, "Riichi City: paifu --site riichi-city [--config FILE] {init|auth|fetch [--output DIR|-] ID|convert < raw.json}")
 	fmt.Fprintln(os.Stderr, "Usage: paifu [--config FILE] [--timeout SECONDS] [--product-version VERSION] [--resource-version VERSION] {init|doctor|auth [check|--stdin]|fetch [--output DIR|-] URL_OR_UUID}")
 }
 
@@ -168,6 +173,7 @@ func fetchArgs(args []string) (input, output string, err error) {
 func run(args []string) error {
 	flags := flag.NewFlagSet("paifu", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	site := flags.String("site", "mahjong-soul", "record provider")
 	timeout := flags.Float64("timeout", 20, "")
 	product := flags.String("product-version", os.Getenv("PAIFU_PRODUCT_VERSION"), "")
 	resource := flags.String("resource-version", os.Getenv("PAIFU_RESOURCE_VERSION"), "")
@@ -183,6 +189,13 @@ func run(args []string) error {
 		return fail(2, "Expected a command and a positive timeout of at most 86400 seconds.")
 	}
 	command, args := args[0], args[1:]
+	switch *site {
+	case "riichi-city":
+		return runCity(command, args, *config, time.Duration(*timeout*float64(time.Second)))
+	case "mahjong-soul":
+	default:
+		return fail(2, "Unknown site. Expected mahjong-soul or riichi-city.")
+	}
 	var register, fromStdin bool
 	var identifier, output string
 	switch command {

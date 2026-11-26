@@ -52,3 +52,34 @@ Build from this repository with an existing Go toolchain using ./build. The
 build uses a repository-local cache and writes ../.local/bin/paifu. No Python,
 uv, or protoc is needed to run the resulting binary. See PROTOCOL.md for the
 embedded schema and how to refresh it.
+
+## Riichi City (麻雀一番街)
+
+The standalone binary uses `$XDG_CONFIG_HOME/paifu/riichi-city.json` (falling
+back to `~/.config/paifu/riichi-city.json`). `--config FILE` selects a private
+credential file. Fill in `email` and `password` in the template and update
+`version` if the PC client version changes. A successful login caches the SID
+and account ID in a mode-0600 state file specific to the credential file.
+Fetches reuse that session and retry once after relogin if it is rejected.
+
+For the local Epsilon Reviewer, run these commands from the Epsilon workspace.
+The environment variables put the credentials and session in the same locations
+as the Reviewer.
+
+    export PAIFU_CONFIG_DIR="$PWD/.local/paifu"
+    export PAIFU_STATE_DIR="$PWD/.local/paifu/state"
+    ./.local/bin/paifu --site riichi-city init
+    # Fill in email and password in .local/paifu/riichi-city.json
+    ./.local/bin/paifu --site riichi-city auth
+    ./.local/bin/paifu --site riichi-city fetch --output ./records 'RECORD_ID'
+    ./.local/bin/paifu --site riichi-city fetch --output - 'RECORD_ID'
+    ./.local/bin/paifu --site riichi-city convert < raw.json > replay.mjai
+
+In the Web Reviewer, choose Riichi City and paste the 20-character record ID.
+A trailing `@0` through `@3` is accepted as part of copied input and removed
+for retrieval. Choose the analysis seat on the Reviewer confirmation screen.
+`fetch` and `convert` produce MJAI JSON Lines. The converter reports unknown
+actions or outcomes as errors. Compatibility has been checked with standard
+four-player samples.
+
+Tile codes were cross-checked with [Akagi's Riichi City mapping](https://github.com/shinkuan/Akagi/blob/v3/src/bridge/riichi_city/consts.rs).

@@ -29,6 +29,10 @@ func canonicalPath(path string) (string, error) {
 }
 
 func storage(configOverride string) (authStorage, error) {
+	return storageForSite(configOverride, "mahjong-soul")
+}
+
+func storageForSite(configOverride, site string) (authStorage, error) {
 	home, homeErr := os.UserHomeDir()
 	dir := func(override, xdg, fallback string) (string, error) {
 		if path := os.Getenv(override); path != "" {
@@ -48,7 +52,11 @@ func storage(configOverride string) (authStorage, error) {
 		config, err = filepath.Abs(configOverride)
 	} else {
 		config, err = dir("PAIFU_CONFIG_DIR", "XDG_CONFIG_HOME", ".config")
-		config = filepath.Join(config, "auth.json")
+		filename := "auth.json"
+		if site == "riichi-city" {
+			filename = "riichi-city.json"
+		}
+		config = filepath.Join(config, filename)
 	}
 	if err != nil {
 		return authStorage{}, fail(9, "Could not resolve the credential file path.")
@@ -63,6 +71,9 @@ func storage(configOverride string) (authStorage, error) {
 	}
 	legacy := filepath.Join(state, "session.json")
 	key := fmt.Sprintf("%x", sha256.Sum256([]byte(config)))
+	if site == "riichi-city" {
+		state = filepath.Join(state, site)
+	}
 	state = filepath.Join(state, "sessions", key, "session.json")
 	if config == state || config == legacy {
 		return authStorage{}, fail(9, "Credential and session files must have separate paths.")
@@ -150,6 +161,10 @@ func savePrivateJSON(path string, value any) error {
 }
 
 func (s authStorage) init() error {
+	return s.initTemplate(credentials{})
+}
+
+func (s authStorage) initTemplate(template any) error {
 	if err := os.MkdirAll(filepath.Dir(s.config), 0700); err != nil {
 		return fail(9, "Could not create the config directory.")
 	}
@@ -160,7 +175,7 @@ func (s authStorage) init() error {
 	if err != nil {
 		return fail(9, "Could not create the credential template.")
 	}
-	writeErr := writeJSON(out, credentials{})
+	writeErr := writeJSON(out, template)
 	if closeErr := out.Close(); writeErr != nil || closeErr != nil {
 		return fail(9, "Could not write the credential template.")
 	}
