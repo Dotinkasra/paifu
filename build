@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+
+cd -- "$(/usr/bin/dirname -- "${BASH_SOURCE[0]}")"
+root=$(pwd -P)
+umask 077
+mkdir -p "$root/.build/tmp" "$root/../.local/bin"
+export GOCACHE="$root/.build/cache" GOMODCACHE="$root/.build/modules"
+export GOPATH="$root/.build/gopath" GOTMPDIR="$root/.build/tmp" TMPDIR="$root/.build/tmp"
+export GOENV=off GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0
+go test -mod=readonly ./...
+go build -mod=readonly -trimpath -o "$root/../.local/bin/paifu" .

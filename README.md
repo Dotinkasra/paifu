@@ -1,0 +1,36 @@
+# paifu
+
+Standalone Mahjong Soul JP replay downloader. The executable reads the same
+credential file as the Python edition, at .local/paifu/auth.json with mode 0600.
+When installed in Epsilon's .local/bin, the executable locates the workspace
+from its own path and restricts file output to that workspace.
+
+Run from the Epsilon workspace:
+
+    ./.local/bin/paifu doctor
+    ./.local/bin/paifu auth
+    ./.local/bin/paifu auth check
+    ./.local/bin/paifu fetch 'https://game.mahjongsoul.com/?paipu=…' --output ./records
+    ./.local/bin/paifu fetch --output - 'https://game.mahjongsoul.com/?paipu=…'
+
+The last command writes only the Reviewer-compatible JSON to stdout. Diagnostics
+use stderr. Existing credentials can be reused. Use auth to update them.
+The global --timeout flag takes seconds and precedes the subcommand.
+Use PAIFU_PRODUCT_VERSION and PAIFU_RESOURCE_VERSION for version overrides.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Success |
+| 2 | CLI usage or replay ID/URL error |
+| 3 | Missing or rejected credentials |
+| 4 | JP client version, route or RPC compatibility error |
+| 5 | Network or gateway error |
+| 6 | RPC timeout |
+| 7 | Replay unavailable or access rejected |
+| 8 | Protobuf or replay decoding error |
+| 9 | Local output error |
+
+Build from this repository with an existing Go toolchain using ./build. The
+build uses a repository-local cache and writes ../.local/bin/paifu. No Python,
+uv, or protoc is needed to run the resulting binary. See PROTOCOL.md for the
+embedded schema and how to refresh it.

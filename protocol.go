@@ -49,7 +49,7 @@ func decode(d protoreflect.MessageDescriptor, body []byte) (message, error) {
 }
 
 type replayEvent struct {
-	Name string `json:"name"`
+	Name string          `json:"name"`
 	Data json.RawMessage `json:"data"`
 }
 
