@@ -81,7 +81,6 @@ printf '%s\n' "$REPLAY" | paifu fetch --format both --output ./records
 ```
 
 Holojong fetches directly from the official CDN and needs no credentials.
-See the [Holojong replay format reference](https://github.com/Hot6Mania/holo-paipu/blob/main/docs/PAIPU_API_SPEC.md).
 
 ### `convert`
 
@@ -128,3 +127,12 @@ Sessions are stored separately by site and config path under
 
 With Go installed, run `go build -o paifu .`. See [PROTOCOL.md](PROTOCOL.md)
 for the embedded Mahjong Soul schema.
+
+
+## Acknowledgments
+
+Thanks to [Hot6Mania and the holo-paipu contributors](https://github.com/Hot6Mania/holo-paipu)
+for documenting Holojong's public replay CDN, the MessagePack/LZ4 replay
+container, and its event schema. The
+[replay format specification](https://github.com/Hot6Mania/holo-paipu/blob/main/docs/PAIPU_API_SPEC.md)
+served as a reference for paifu's Go implementation.
