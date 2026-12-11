@@ -29,7 +29,13 @@ func identifyReplay(site, input string) (string, string, error) {
 	if input == "" {
 		return "", "", fail(2, "A replay URL or ID is required.")
 	}
-	if site != "mahjong-soul" && cityID.MatchString(input) {
+	if site == "" || site == "holojong" {
+		id, distinct, err := holoReplayID(input)
+		if site == "holojong" || distinct {
+			return "holojong", id, err
+		}
+	}
+	if (site == "" || site == "riichi-city") && cityID.MatchString(input) {
 		id, _, _ := strings.Cut(input, "@")
 		return "riichi-city", id, nil
 	}
@@ -39,7 +45,7 @@ func identifyReplay(site, input string) (string, string, error) {
 	id, err := replayID(input)
 	if err != nil {
 		if site == "" {
-			return "", "", fail(2, "Could not identify the site. Pass a Mahjong Soul JP replay URL or UUID, or a Riichi City record ID.")
+			return "", "", fail(2, "Could not identify the site. Pass a Mahjong Soul JP replay URL or UUID, a Riichi City record ID, or a Holojong replay URL or UUID@seat.")
 		}
 		return "", "", err
 	}

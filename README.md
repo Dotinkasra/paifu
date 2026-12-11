@@ -1,6 +1,6 @@
 # paifu
 
-Download Mahjong Soul JP and Riichi City replays and convert between MJAI
+Download Mahjong Soul JP, Riichi City, and Holojong replays and convert between MJAI
 JSON Lines and Tenhou /6 editor JSON.
 
 ## Usage
@@ -68,7 +68,7 @@ paifu [--site SITE] [--config FILE] fetch [--format FORMAT] [--output DIR|-] [RE
 
 | Argument or option | Behavior |
 | --- | --- |
-| `REPLAY` | Mahjong Soul JP share URL or replay UUID, or a Riichi City 20-character record ID with an optional `@0` through `@3` suffix. The input determines the site unless `--site` is specified. |
+| `REPLAY` | Mahjong Soul JP share URL or replay UUID, or a Riichi City 20-character record ID with an optional `@0` through `@3` suffix. Holojong accepts an official CDN URL, a UUID with `@0` through `@3`, or a bare UUID with `--site holojong`. The input determines the site unless `--site` is specified. |
 | `-` or omitted `REPLAY` | Reads one line from stdin. At an interactive terminal, specify `-` to read from stdin. |
 | `--format mjai\|tenhou\|both` | Writes `.mjai` (default), `.tenhou.json`, or both files from one download. |
 | `--output DIR` | Saves files in the specified directory. Accepts absolute paths and paths relative to the current directory, which is the default. |
@@ -76,8 +76,12 @@ paifu [--site SITE] [--config FILE] fetch [--format FORMAT] [--output DIR|-] [RE
 
 ```sh
 paifu fetch "$REPLAY"
+paifu --site holojong fetch "$HOLOJONG_UUID" --format both
 printf '%s\n' "$REPLAY" | paifu fetch --format both --output ./records
 ```
+
+Holojong fetches directly from the official CDN and needs no credentials.
+See the [Holojong replay format reference](https://github.com/Hot6Mania/holo-paipu/blob/main/docs/PAIPU_API_SPEC.md).
 
 ### `convert`
 
@@ -97,7 +101,7 @@ paifu convert game.tenhou.json --format mjai --output game.mjai
 ```
 
 Conversion is offline and auto-detects MJAI JSON Lines, Tenhou editor JSON,
-and saved source JSON from either provider. Full editor
+saved Mahjong Soul or Riichi City source JSON, and Holojong `.rec` files. Full editor
 export requires visible hands and opening scores. Some details, such as
 tenpai status in a zero-payment draw, may be unavailable after conversion.
 
@@ -111,7 +115,7 @@ and the [MJAI protocol](https://gimite.net/pukiwiki/index.php?Mjai%20%E9%BA%BB%E
 | Option | Behavior |
 | --- | --- |
 | `--config FILE` | Selects a credential JSON file. Defaults to the file described under [init](#init-and-migrate). |
-| `--site SITE` | Selects `mahjong-soul` or `riichi-city`. Without it, `fetch` detects the site, `auth check` checks all configured sites, and `auth` uses Mahjong Soul. |
+| `--site SITE` | Selects `mahjong-soul`, `riichi-city`, or `holojong`. Without it, `fetch` detects the site, `auth check` checks all configured sites, and `auth` uses Mahjong Soul. |
 | `--timeout SECONDS` | Sets the network request timeout. Defaults to 20 seconds. Accepts positive values up to 86400. |
 | `--product-version VERSION` | Overrides the discovered Mahjong Soul JP product version. Defaults to `PAIFU_PRODUCT_VERSION` when set. |
 | `--resource-version VERSION` | Overrides the discovered Mahjong Soul JP resource version. Defaults to `PAIFU_RESOURCE_VERSION` when set. |

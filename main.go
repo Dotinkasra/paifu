@@ -141,7 +141,7 @@ Commands:
   convert    Convert between MJAI and Tenhou editor JSON
 
 Global options (before COMMAND):
-  --site SITE                 mahjong-soul or riichi-city
+  --site SITE                 mahjong-soul, riichi-city or holojong
                               fetch auto-detects the site by default
                               auth check defaults to all configured sites
   --config FILE               Select a credential JSON file
@@ -169,6 +169,9 @@ func commandHelp(site, command string) error {
 			description = "Check the Mahjong Soul JP route and client versions."
 		}
 	case "auth":
+		if site == "holojong" {
+			return fail(2, "Holojong replay downloads do not require authentication.")
+		}
 		if site == "riichi-city" {
 			usage = "paifu --site riichi-city [--config FILE] auth [check]"
 			description = "Sign in using the email, password and version under sites.riichi-city."
@@ -178,7 +181,11 @@ func commandHelp(site, command string) error {
 		}
 	case "fetch":
 		example := "paifu fetch --format both --output ./records REPLAY"
-		if site == "riichi-city" {
+		if site == "holojong" {
+			usage = "paifu --site holojong fetch [--format mjai|tenhou|both] [--output DIR|-] [REPLAY|-]"
+			description = "Download a Holojong replay by official CDN URL, UUID@seat, or bare UUID. No authentication is required."
+			example = "paifu --site holojong fetch --format both --output ./records UUID"
+		} else if site == "riichi-city" {
 			usage = "paifu --site riichi-city [--config FILE] fetch [--format mjai|tenhou|both] [--output DIR|-] [ID|-]"
 			description = "Download a Riichi City replay. ID is the 20-character replay ID, optionally followed by @0 through @3."
 			example = "paifu --site riichi-city fetch --format both --output ./records ID"
@@ -186,7 +193,7 @@ func commandHelp(site, command string) error {
 			usage = "paifu [--config FILE] fetch [--format mjai|tenhou|both] [--output DIR|-] [REPLAY|-]"
 			description = "Download a replay from a Mahjong Soul JP share URL or replay UUID."
 			if site == "" {
-				description = "Auto-detect Mahjong Soul JP share URLs or replay UUIDs, and Riichi City 20-character replay IDs (with optional @0 through @3)."
+				description = "Auto-detect Mahjong Soul JP share URLs or replay UUIDs, Riichi City 20-character replay IDs (with optional @0 through @3), and Holojong official CDN URLs or UUID@seat. Use --site holojong for a bare Holojong UUID."
 			}
 		}
 		description += `
@@ -203,7 +210,7 @@ Example: ` + example
 	case "convert":
 		usage = "paifu convert [--format mjai|tenhou] [--output FILE|-] [FILE|-]"
 		description = `Convert a replay offline. Detects MJAI JSON Lines, Tenhou /6 editor JSON,
-or saved Mahjong Soul and Riichi City source JSON.
+saved Mahjong Soul and Riichi City source JSON, or Holojong .rec files.
 
 Options:
   --format mjai     Write MJAI JSON Lines (default)
@@ -245,8 +252,8 @@ func run(args []string) error {
 		return fail(2, "Expected a command and a positive timeout of at most 86400 seconds.")
 	}
 	command, args := args[0], args[1:]
-	if *site != "mahjong-soul" && *site != "riichi-city" {
-		return fail(2, "Unknown site. Expected mahjong-soul or riichi-city.")
+	if *site != "mahjong-soul" && *site != "riichi-city" && *site != "holojong" {
+		return fail(2, "Unknown site. Expected mahjong-soul, riichi-city or holojong.")
 	}
 	explicitSite := false
 	flags.Visit(func(f *flag.Flag) {
@@ -298,6 +305,12 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+	}
+	if *site == "holojong" {
+		if command != "fetch" {
+			return fail(2, "Holojong requires no authentication. Use fetch to download a replay.")
+		}
+		return runHolo(identifier, output, time.Duration(*timeout*float64(time.Second)))
 	}
 	if *site == "riichi-city" {
 		return runCity(command, args, *config, time.Duration(*timeout*float64(time.Second)), identifier, output)

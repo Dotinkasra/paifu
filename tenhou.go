@@ -26,6 +26,7 @@ type tenhouRule struct {
 }
 
 type mjaiLine struct {
+	GameLength   int        `json:"game_length"`
 	Type         string     `json:"type"`
 	Names        []string   `json:"names"`
 	Scores       []int      `json:"scores"`
@@ -236,6 +237,7 @@ func mjaiToTenhou(raw []byte) ([]byte, error) {
 	doc := tenhouRecord{Title: []string{"", ""}}
 	var round *editorRound
 	var started, ended, south bool
+	gameLength := 0
 	var red [3]int
 	scanner := bufio.NewScanner(bytes.NewReader(raw))
 	scanner.Buffer(make([]byte, 4096), maxBytes)
@@ -257,6 +259,7 @@ func mjaiToTenhou(raw []byte) ([]byte, error) {
 			}
 			started = true
 			doc.Names = e.Names
+			gameLength = e.GameLength
 		case "start_kyoku":
 			n := len(e.Hands)
 			if !started || round != nil || (n != 3 && n != 4) || len(e.Scores) != n ||
@@ -364,7 +367,7 @@ func mjaiToTenhou(raw []byte) ([]byte, error) {
 		doc.Names = append(doc.Names, "")
 	}
 	length := "東"
-	if south {
+	if gameLength == 2 || (gameLength == 0 && south) {
 		// Some Tenhou JSON readers treat any occurrence of 東 as an east-only game.
 		length = "南"
 	}

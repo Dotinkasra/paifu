@@ -142,6 +142,12 @@ func runConvert(args []string) error {
 }
 
 func inputMJAI(raw []byte) ([]byte, error) {
+	if len(raw) > 0 {
+		first := raw[0]
+		if (first >= 0x90 && first <= 0x9f) || (first >= 0xc7 && first <= 0xc9) || (first >= 0xd4 && first <= 0xd8) || first == 0xdc || first == 0xdd {
+			return holoMJAI(raw)
+		}
+	}
 	raw = bytes.TrimSpace(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}))
 	var doc struct {
 		Log     json.RawMessage `json:"log"`
