@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"testing"
 )
@@ -15,6 +17,10 @@ func testPack(v any) []byte {
 		return []byte{0xc0}
 	case int:
 		return []byte{0xd2, byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}
+	case float64:
+		return binary.BigEndian.AppendUint64([]byte{0xcb}, math.Float64bits(v))
+	case float32:
+		return binary.BigEndian.AppendUint32([]byte{0xca}, math.Float32bits(v))
 	case string:
 		return append([]byte{0xd9, byte(len(v))}, v...)
 	case []any:
@@ -48,10 +54,10 @@ func holoFixture() []byte {
 		[]any{2, map[string]any{"zhuangfeng": 0, "jushu": 0, "defen": []any{25000, 25000, 25000, 25000}, "shoupai": []any{hand, hand, hand, hand}, "baopai": "z3"}},
 		[]any{3, map[string]any{"l": 0, "p": "p3"}},
 		[]any{6, map[string]any{"l": 0, "p": "p3_"}},
-		[]any{9, map[string]any{"hules": []any{map[string]any{"l": 1, "fangzhongjia": 0, "fenpei": []any{-1000, 1000, 0, 0}, "fu": 30, "fanshu": 1, "defen": 1000, "hupai": []any{map[string]any{"name": "断么九", "fanshu": 1}}}}}},
+		[]any{9, map[string]any{"hules": []any{map[string]any{"l": 1, "fangzhongjia": 0, "fenpei": []any{float64(-1000), 1000, 0, 0}, "fu": 30, "fanshu": 1, "defen": 1000, "hupai": []any{map[string]any{"name": "断么九", "fanshu": 1}}}}}},
 		[]any{18, nil},
 	}
-	raw := testPack([]any{nil, nil, []any{players}, []any{nil, rules}, []any{[]any{26000, 25000, 25000, 24000}}, map[string]any{"messagelogs": events}})
+	raw := testPack([]any{nil, nil, []any{players}, []any{nil, rules}, []any{[]any{float64(26000), "25000", 25000, float32(24000)}}, map[string]any{"messagelogs": events}})
 	// A literal-only LZ4 block in MessagePack-CSharp's type 99 wrapper.
 	body := append(testPack(len(raw)), 0xf0)
 	for size := len(raw) - 15; ; size -= 255 {
@@ -116,5 +122,13 @@ func TestHoloLZ4Match(t *testing.T) {
 	}
 	if _, err = holoLZ4(nil, []byte{0, 1, 0}, 4); err == nil {
 		t.Fatal("accepted invalid LZ4 offset")
+	}
+}
+
+func TestHoloIntegerRejectsNonIntegralScores(t *testing.T) {
+	for _, value := range []any{0.5, math.NaN(), math.Inf(1), "1000.5", nil} {
+		if _, ok := holoInteger(value); ok {
+			t.Errorf("accepted invalid score %#v", value)
+		}
 	}
 }

@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -88,12 +90,28 @@ func holoAt(a []any, i int) any {
 	}
 	return a[i]
 }
-func holoInt(v any, fallback int) int {
-	i, ok := v.(int)
-	if !ok {
-		return fallback
+func holoInteger(v any) (int, bool) {
+	switch value := v.(type) {
+	case int:
+		return value, true
+	case string:
+		i, err := strconv.Atoi(value)
+		return i, err == nil
+	case float64:
+		// A whole-valued MessagePack float is also a valid score or index.
+		limit := math.Ldexp(1, strconv.IntSize-1)
+		if value >= -limit && value < limit && value == math.Trunc(value) {
+			return int(value), true
+		}
 	}
-	return i
+	return 0, false
+}
+
+func holoInt(v any, fallback int) int {
+	if i, ok := holoInteger(v); ok {
+		return i
+	}
+	return fallback
 }
 func holoText(v any) string { s, _ := v.(string); return s }
 
@@ -161,9 +179,9 @@ func (r *holoRound) scores(v any) ([]int, error) {
 	}
 	out := make([]int, r.n)
 	for i := 0; i < r.n; i++ {
-		score, ok := a[i].(int)
+		score, ok := holoInteger(a[i])
 		if !ok {
-			return nil, fmt.Errorf("invalid seat score")
+			return nil, fmt.Errorf("invalid score for round seat %d (%T)", i, a[i])
 		}
 		out[r.seat(i)] = score
 	}
@@ -464,9 +482,10 @@ func holoMJAI(raw []byte) ([]byte, error) {
 	}
 	scores := make([]int, n)
 	for i := range scores {
-		v, ok := final[(i+qijia)%n].(int)
+		seat := (i + qijia) % n
+		v, ok := holoInteger(final[seat])
 		if !ok {
-			return nil, fmt.Errorf("invalid final score")
+			return nil, fmt.Errorf("invalid final score for seat %d (%T)", seat, final[seat])
 		}
 		scores[i] = v
 	}
