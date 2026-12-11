@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"slices"
 	"testing"
 )
 
@@ -54,7 +55,7 @@ func holoFixture() []byte {
 		[]any{2, map[string]any{"zhuangfeng": 0, "jushu": 0, "defen": []any{25000, 25000, 25000, 25000}, "shoupai": []any{hand, hand, hand, hand}, "baopai": "z3"}},
 		[]any{3, map[string]any{"l": 0, "p": "p3"}},
 		[]any{6, map[string]any{"l": 0, "p": "p3_"}},
-		[]any{9, map[string]any{"hules": []any{map[string]any{"l": 1, "fangzhongjia": 0, "fenpei": []any{float64(-1000), 1000, 0, 0}, "fu": 30, "fanshu": 1, "defen": 1000, "hupai": []any{map[string]any{"name": "断么九", "fanshu": 1}}}}}},
+		[]any{9, map[string]any{"hules": []any{map[string]any{"l": 1, "fangzhongjia": 0, "fenpei": []any{float64(-1000), 1000, 0, 0}, "fu": 30, "fanshu": 1, "defen": 1000, "hupai": []any{map[string]any{"name": "断么九", "fanshu": "1"}, map[string]any{"name": "立直", "fanshu": float32(1)}}}}}},
 		[]any{18, nil},
 	}
 	raw := testPack([]any{nil, nil, []any{players}, []any{nil, rules}, []any{[]any{float64(26000), "25000", 25000, float32(24000)}}, map[string]any{"messagelogs": events}})
@@ -106,6 +107,11 @@ func TestHoloFetchAndConvert(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, want := range []string{"断么九(1飜)", "立直(1飜)"} {
+		if !bytes.Contains(tenhou, []byte(want)) {
+			t.Fatalf("missing %s from Tenhou output", want)
+		}
+	}
 	var doc tenhouRecord
 	if err := json.Unmarshal(tenhou, &doc); err != nil || doc.Rule.Display != "四南" || len(doc.Log) != 1 {
 		t.Fatalf("invalid editor output: %v, %s", err, tenhou)
@@ -129,6 +135,24 @@ func TestHoloIntegerRejectsNonIntegralScores(t *testing.T) {
 	for _, value := range []any{0.5, math.NaN(), math.Inf(1), "1000.5", nil} {
 		if _, ok := holoInteger(value); ok {
 			t.Errorf("accepted invalid score %#v", value)
+		}
+	}
+}
+
+func TestHoloYakuLabels(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		han  any
+		want []string
+	}{
+		{"国士無双", "**", []string{"国士無双(役満)"}},
+		{"連風牌", "2", []string{"場風 東(1飜)", "自風 東(1飜)"}},
+		{"三元牌 発", " 1 ", []string{"役牌 發(1飜)"}},
+		{"自風牌", 1, []string{"自風 東(1飜)"}},
+		{"立直", nil, []string{"立直"}},
+	} {
+		if got := holoYaku(tc.name, tc.han, "東", "東"); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

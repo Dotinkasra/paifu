@@ -342,6 +342,55 @@ func (r *holoRound) action(tag int, body any) error {
 	return nil
 }
 
+// Holojong may encode han counts as decimal strings. Some role names also
+// represent both the prevailing and seat wind and need two editor entries.
+func holoYaku(name string, han any, prevailing, seatWind string) []string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	doubleWind := func(first, second string) []string {
+		return []string{"場風 " + first + "(1飜)", "自風 " + second + "(1飜)"}
+	}
+	if name == "連風牌" {
+		return doubleWind(prevailing, seatWind)
+	}
+	for _, prefix := range []string{"ダブル", "ダブ", "連風牌", "連風"} {
+		if suffix, ok := strings.CutPrefix(name, prefix); ok {
+			wind := strings.TrimSpace(suffix)
+			if len([]rune(wind)) == 1 && strings.Contains("東南西北", wind) {
+				return doubleWind(wind, wind)
+			}
+		}
+	}
+	switch name {
+	case "場風牌", "役牌:場風牌":
+		name = "場風 " + prevailing
+	case "自風牌", "役牌:自風牌":
+		name = "自風 " + seatWind
+	case "ダブル立直":
+		name = "両立直"
+	default:
+		for _, prefix := range []string{"三元牌 ", "翻牌 ", "役牌:", "役牌 "} {
+			if dragon, ok := strings.CutPrefix(name, prefix); ok && (dragon == "白" || dragon == "發" || dragon == "発" || dragon == "中") {
+				name = "役牌 " + strings.ReplaceAll(dragon, "発", "發")
+				break
+			}
+		}
+	}
+	if value, ok := han.(string); ok {
+		value = strings.TrimSpace(value)
+		if strings.HasPrefix(value, "*") {
+			return []string{name + "(役満)"}
+		}
+		han = value
+	}
+	if count, ok := holoInteger(han); ok && count >= 0 {
+		return []string{fmt.Sprintf("%s(%d飜)", name, count)}
+	}
+	return []string{name}
+}
+
 func (r *holoRound) finish(tag int, body holoMap) error {
 	if tag == 17 {
 		kind := holoInt(body["pingjutype"], 1)
@@ -411,23 +460,18 @@ func (r *holoRound) finish(tag int, body holoMap) error {
 			fan, fu := holoInt(w["fanshu"], 0), holoInt(w["fu"], 0)
 			desc := editorWinScore(mjaiLine{Actor: winner, Target: target, Fan: fan, Fu: fu, Points: holoInt(w["defen"], 0), Deltas: pay}, r.hand, r.n)
 			liable := winner
-			yakus := []any{}
+			winds := []string{"東", "南", "西", "北"}
+			detail := []any{winner, target, liable, desc}
 			for _, y := range holoArray(w["hupai"]) {
 				data := holoObject(y)
 				if s := r.seat(data["baojia"]); s >= 0 {
-					liable = s
+					detail[2] = s
 				}
-				name := holoText(data["name"])
-				switch value := data["fanshu"].(type) {
-				case int:
-					yakus = append(yakus, fmt.Sprintf("%s(%d飜)", name, value))
-				case string:
-					if strings.HasPrefix(value, "*") {
-						yakus = append(yakus, name+"(役満)")
-					}
+				seatWind := winds[(winner-r.hand+r.n)%r.n]
+				for _, label := range holoYaku(holoText(data["name"]), data["fanshu"], winds[r.wind], seatWind) {
+					detail = append(detail, label)
 				}
 			}
-			detail := append([]any{winner, target, liable, desc}, yakus...)
 			r.emit(mjaiEvent{"type": "hora", "actor": winner, "target": target, "pai": r.lastTile, "deltas": delta, "ura_markers": ura, "tenhou_detail": detail})
 		}
 	}
