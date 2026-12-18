@@ -129,6 +129,7 @@ func parseEditorOutcome(raw json.RawMessage, n int, ura []string) (editorOutcome
 }
 
 type editorPlayback struct {
+	legacyCalls   bool
 	tracks        []editorTrack
 	take, discard [4]int
 	dora          []string
@@ -191,7 +192,7 @@ func (p *editorPlayback) play(actor int, budget *int) error {
 			if err != nil {
 				return err
 			}
-			target, ok := meld.target(actor, seats)
+			target, ok := meld.target(actor, seats, p.legacyCalls)
 			tiles, err := tileStrings(meld.tiles)
 			if !ok || err != nil || target != p.lastActor || tiles[meld.index] != p.lastTile {
 				return fmt.Errorf("call %q does not match last discard", take.text)
@@ -312,7 +313,7 @@ func (p *editorPlayback) play(actor int, budget *int) error {
 			if err != nil {
 				return err
 			}
-			target, ok := meld.target(i, seats)
+			target, ok := meld.target(i, seats, p.legacyCalls)
 			called, _ := tileString(meld.tiles[meld.index])
 			if ok && target == actor && called == tile {
 				candidates = append(candidates, i)
@@ -472,9 +473,21 @@ func decodeEditorRound(row []json.RawMessage, names []string, first, legacySanma
 		}
 	}
 	oya := seed[0] % stride
+	p.legacyCalls = legacySanma
 	budget := 256
+	original := p
 	if err := p.play(oya, &budget); err != nil {
-		return nil, err
+		if n != 3 || legacySanma {
+			return nil, err
+		}
+		// Older PF3 exports used the correct round numbering but wrapped calls
+		// around three seats. Retry their direction encoding if needed.
+		p = original
+		p.legacyCalls = true
+		budget = 256
+		if retry := p.play(oya, &budget); retry != nil {
+			return nil, err
+		}
 	}
 	if outcome.name != "和了" && outcome.name != "三家和了" && outcome.name != "三家和" {
 		p.acceptReach()

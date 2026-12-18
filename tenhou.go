@@ -162,7 +162,7 @@ func parseEditorMeld(text string) (editorMeld, error) {
 	return m, nil
 }
 
-func (m editorMeld) target(actor, seats int) (int, bool) {
+func (m editorMeld) target(actor, seats int, legacyCalls bool) (int, bool) {
 	index := m.index
 	switch m.mark {
 	case 'c':
@@ -183,13 +183,15 @@ func (m editorMeld) target(actor, seats int) (int, bool) {
 	default:
 		return 0, false
 	}
-	if index == 0 {
-		return (actor + seats - 1) % seats, true
+	if seats == 3 && legacyCalls {
+		offset := 1
+		if index == 0 {
+			offset = 2
+		}
+		return (actor + offset) % seats, true
 	}
-	if seats == 3 {
-		return (actor + 1) % seats, true
-	}
-	return (actor + 3 - index) % seats, true
+	target := (actor + 3 - index) % 4
+	return target, target < seats
 }
 
 func normalizedTile(tile int) int {
@@ -427,18 +429,13 @@ func (r *editorRound) add(e mjaiLine) error {
 			if len(tiles) != expected {
 				return fmt.Errorf("invalid consumed tiles")
 			}
-			offset := (e.Target - e.Actor + n) % n
-			index := 0
-			if offset != n-1 {
-				index = 3 - offset
-				if n == 3 {
-					index = 2
-				}
-				if mark == 'm' && index == 2 {
-					index = 3
-				}
+			// The editor keeps the vacant fourth seat in its direction encoding.
+			offset := (e.Target - e.Actor + 4) % 4
+			index := 3 - offset
+			if mark == 'm' && index == 2 {
+				index = 3
 			}
-			if mark == 'c' && (offset != n-1 || n != 4) {
+			if mark == 'c' && (index != 0 || n != 4) {
 				return fmt.Errorf("invalid chi source")
 			}
 			m := editorMeld{mark, index, slices.Insert(tiles, index, tile)}

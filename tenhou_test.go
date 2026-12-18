@@ -96,12 +96,14 @@ func TestEditorCallPositions(t *testing.T) {
 		{"11m111111", 4, 0, 2},
 		{"111111m11", 4, 0, 1},
 		{"222222m22", 3, 0, 1},
+		{"22m222222", 3, 0, 2},
+		{"22p2222", 3, 2, 0},
 	} {
 		meld, err := parseEditorMeld(sample.text)
 		if err != nil {
 			t.Fatal(err)
 		}
-		target, ok := meld.target(sample.actor, sample.seats)
+		target, ok := meld.target(sample.actor, sample.seats, false)
 		if !ok || target != sample.target || meld.String() != sample.text {
 			t.Errorf("%q: target = %d, ok = %v", sample.text, target, ok)
 		}
