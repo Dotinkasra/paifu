@@ -37,7 +37,7 @@ func TestEditorRoundTripSanma(t *testing.T) {
 		t.Fatal(err)
 	}
 	var header tenhouRecord
-	if err := json.Unmarshal(editor, &header); err != nil || header.Rule.Display != "三南" {
+	if err := json.Unmarshal(editor, &header); err != nil || (header.Rule.Display != "三南" || header.Rating != "PF3") {
 		t.Fatalf("unexpected hanchan label %q: %v", header.Rule.Display, err)
 	}
 	var doc editorInput
@@ -45,7 +45,7 @@ func TestEditorRoundTripSanma(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := doc.Log[0]
-	if len(row) != 17 || string(row[0]) != "[3,0,0]" || string(row[6]) != `[0,"r60"]` {
+	if len(row) != 17 || string(row[0]) != "[4,0,0]" || string(row[6]) != `["f44","r60"]` {
 		t.Fatalf("unexpected editor round header or actions: %s, %s", row[0], row[6])
 	}
 	roundtrip, err := tenhouToMJAI(editor)

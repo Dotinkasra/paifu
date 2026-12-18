@@ -10,9 +10,10 @@ import (
 )
 
 type editorInput struct {
-	Names []string            `json:"name"`
-	Log   [][]json.RawMessage `json:"log"`
-	Final []float64           `json:"sc"`
+	Rating string              `json:"ratingc"`
+	Names  []string            `json:"name"`
+	Log    [][]json.RawMessage `json:"log"`
+	Final  []float64           `json:"sc"`
 }
 
 type editorAction struct {
@@ -369,8 +370,19 @@ func tenhouToMJAI(raw []byte) ([]byte, error) {
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
 	var final []int
+	// Older paifu exports used a three-slot round index and omitted ratingc.
+	legacySanma := false
+	if doc.Rating == "" {
+		for _, row := range doc.Log {
+			var seed []int
+			if len(row) > 0 && json.Unmarshal(row[0], &seed) == nil && len(seed) == 3 && seed[0]%4 == 3 {
+				legacySanma = true
+				break
+			}
+		}
+	}
 	for i, row := range doc.Log {
-		score, err := decodeEditorRound(row, doc.Names, i == 0, enc)
+		score, err := decodeEditorRound(row, doc.Names, i == 0, legacySanma, enc)
 		if err != nil {
 			return nil, fmt.Errorf("editor round %d: %w", i+1, err)
 		}
@@ -397,7 +409,7 @@ func tenhouToMJAI(raw []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-func decodeEditorRound(row []json.RawMessage, names []string, first bool, out *json.Encoder) ([]int, error) {
+func decodeEditorRound(row []json.RawMessage, names []string, first, legacySanma bool, out *json.Encoder) ([]int, error) {
 	if len(row) != 17 && len(row) != 14 {
 		return nil, fmt.Errorf("expected 17 (or 14 for three seats) round entries")
 	}
@@ -417,7 +429,11 @@ func decodeEditorRound(row []json.RawMessage, names []string, first bool, out *j
 			n = 3
 		}
 	}
-	if len(seed) != 3 || seed[0] < 0 || seed[0] >= n*4 || seed[1] < 0 || seed[2] < 0 || len(dora) == 0 || len(dora) > 5 {
+	stride := 4
+	if n == 3 && legacySanma {
+		stride = 3
+	}
+	if len(seed) != 3 || seed[0] < 0 || seed[0] >= stride*4 || seed[0]%stride >= n || seed[1] < 0 || seed[2] < 0 || len(dora) == 0 || len(dora) > 5 {
 		return nil, fmt.Errorf("invalid round header")
 	}
 	scores, err := editorScores(scores, n)
@@ -455,7 +471,7 @@ func decodeEditorRound(row []json.RawMessage, names []string, first bool, out *j
 			return nil, err
 		}
 	}
-	oya := seed[0] % n
+	oya := seed[0] % stride
 	budget := 256
 	if err := p.play(oya, &budget); err != nil {
 		return nil, err
@@ -468,7 +484,7 @@ func decodeEditorRound(row []json.RawMessage, names []string, first bool, out *j
 		copy(playerNames, names)
 		out.Encode(mjaiEvent{"type": "start_game", "names": playerNames})
 	}
-	out.Encode(mjaiEvent{"type": "start_kyoku", "bakaze": string(mahjongWinds[seed[0]/n]), "kyoku": oya + 1, "honba": seed[1], "kyotaku": seed[2], "oya": oya, "dora_marker": doras[0], "scores": scores, "tehais": hands})
+	out.Encode(mjaiEvent{"type": "start_kyoku", "bakaze": string(mahjongWinds[seed[0]/stride]), "kyoku": oya + 1, "honba": seed[1], "kyotaku": seed[2], "oya": oya, "dora_marker": doras[0], "scores": scores, "tehais": hands})
 	for _, e := range p.events {
 		out.Encode(e)
 	}

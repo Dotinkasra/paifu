@@ -11,11 +11,12 @@ import (
 )
 
 type tenhouRecord struct {
-	Title []string   `json:"title"`
-	Names []string   `json:"name"`
-	Rule  tenhouRule `json:"rule"`
-	Log   [][]any    `json:"log"`
-	Final []float64  `json:"sc,omitempty"`
+	Rating string     `json:"ratingc"`
+	Title  []string   `json:"title"`
+	Names  []string   `json:"name"`
+	Rule   tenhouRule `json:"rule"`
+	Log    [][]any    `json:"log"`
+	Final  []float64  `json:"sc,omitempty"`
 }
 type tenhouRule struct {
 	Display string `json:"disp"`
@@ -210,7 +211,6 @@ type editorSeat struct {
 	takes    []any
 	discards []any
 	reach    bool
-	drawn    int
 	pons     map[int]editorMeld
 }
 
@@ -282,7 +282,7 @@ func mjaiToTenhou(raw []byte) ([]byte, error) {
 				return nil, err
 			}
 			// The editor uses four slots even when the fourth seat is empty.
-			round = &editorRound{seed: []int{wind*n + e.Kyoku - 1, e.Honba, e.Kyotaku}, scores: append([]int{}, e.Scores...), dora: []int{dora}, ura: []int{}, seats: make([]editorSeat, n)}
+			round = &editorRound{seed: []int{wind*4 + e.Kyoku - 1, e.Honba, e.Kyotaku}, scores: append([]int{}, e.Scores...), dora: []int{dora}, ura: []int{}, seats: make([]editorSeat, n)}
 			if n == 3 {
 				round.scores = append(round.scores, 0)
 			}
@@ -361,6 +361,7 @@ func mjaiToTenhou(raw []byte) ([]byte, error) {
 	if !ended {
 		return nil, fmt.Errorf("missing end_game")
 	}
+	doc.Rating = fmt.Sprintf("PF%d", len(doc.Names))
 	players := "四"
 	if len(doc.Names) == 3 {
 		players = "三"
@@ -391,10 +392,8 @@ func (r *editorRound) add(e mjaiLine) error {
 		}
 		switch e.Type {
 		case "tsumo":
-			p.drawn = tile
 			p.takes = append(p.takes, tile)
 		case "dahai":
-			p.drawn = 0
 			if e.Tsumogiri {
 				tile = 60
 			}
@@ -464,12 +463,7 @@ func (r *editorRound) add(e mjaiLine) error {
 		if n != 3 || (e.Pai != "" && e.Pai != "N") {
 			return fmt.Errorf("invalid north extraction")
 		}
-		if p.drawn == 44 {
-			p.discards = append(p.discards, "f44")
-		} else {
-			p.discards = append(p.discards, 0)
-		}
-		p.drawn = 0
+		p.discards = append(p.discards, "f44")
 	case "reach":
 		p.reach = true
 	case "reach_accepted":
@@ -502,7 +496,7 @@ func (r *editorRound) add(e mjaiLine) error {
 		}
 		detail := e.TenhouDetail
 		if len(detail) < 4 {
-			detail = []any{e.Actor, e.Target, e.Actor, editorWinScore(e, r.seed[0]%n, n)}
+			detail = []any{e.Actor, e.Target, e.Actor, editorWinScore(e, r.seed[0]%4, n)}
 			for _, pair := range e.Yakus {
 				if len(pair) == 2 {
 					if label, ok := pair[0].(string); ok {
