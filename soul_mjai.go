@@ -84,7 +84,12 @@ func soulTiles(tiles []string) []string {
 func soulMJAI(record replay) ([]byte, error) {
 	var meta struct {
 		Accounts []soulSeat `json:"accounts"`
-		Result   struct {
+		Config   struct {
+			Mode struct {
+				Mode int `json:"mode"`
+			} `json:"mode"`
+		} `json:"config"`
+		Result struct {
 			Players []soulSeat `json:"players"`
 		} `json:"result"`
 	}
@@ -113,7 +118,15 @@ func soulMJAI(record replay) ([]byte, error) {
 	}
 	var buf bytes.Buffer
 	out := json.NewEncoder(&buf)
-	out.Encode(mjaiEvent{"type": "start_game", "names": names})
+	start := mjaiEvent{"type": "start_game", "names": names}
+	// Mahjong Soul uses 1/2 for four-player and 11/12 for three-player games.
+	switch meta.Config.Mode.Mode {
+	case 1, 11:
+		start["game_length"] = 1
+	case 2, 12:
+		start["game_length"] = 2
+	}
+	out.Encode(start)
 	active := false
 	oya, lastActor, indicators, pendingReach := -1, -1, 0, -1
 	var accepted [4]bool
